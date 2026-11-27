@@ -24,7 +24,7 @@ pcall(function() license = require "pw2license" end)
 
 local M = {}
 
-M.VERSION = "0.5.1"
+M.VERSION = "0.5.2"
 M.DIR = "/etc/pw2token"
 M.STATE_FILE = M.DIR .. "/state.json"
 M.LOCK_DIR = "/tmp/.pw2token.lock"
@@ -111,6 +111,74 @@ end
 
 local function now()
 	return os.time()
+end
+
+-- ---------------------------------------------------------------------------
+-- 随机源
+-- 旧实现直接用 math.random 且从未 randomseed：Lua 5.1 / C 库默认种子固定，
+-- 每个新进程（每次 CGI/CLI 调用）第一批随机数完全相同，导致重装后首个口令
+-- 总是 037771。这里改为优先读 /dev/urandom，并用拒绝采样避免取模偏差。
+-- /dev/urandom 不可用时才退回 math.random + 时间/pid/clock 种子。
+-- ---------------------------------------------------------------------------
+
+local function urandom_bytes(n)
+	local f = io.open("/dev/urandom", "rb")
+	if not f then return nil end
+	local ok, data = pcall(f.read, f, n)
+	f:close()
+	if ok and type(data) == "string" and #data == n then
+		return data
+	end
+	return nil
+end
+
+local function seed_random_fallback()
+	local t = now()
+	local clk = math.floor((os.clock() or 0) * 1000000)
+	local pid = 0
+	local f = io.open("/proc/self/stat", "r")
+	if f then
+		local line = f:read("*l") or ""
+		f:close()
+		pid = tonumber(line:match("^(%d+)")) or 0
+	end
+	math.randomseed((t * 1000003 + clk + pid) % 2147483647)
+end
+
+-- n 位十进制随机数（每位 0-9，均匀分布；用于口令码）
+local function random_digits(n)
+	n = tonumber(n) or 6
+	local out = {}
+	local need = n
+	while need > 0 do
+		local data = urandom_bytes(math.max(need * 2, 16))
+		if not data then break end
+		for i = 1, #data do
+			local b = data:byte(i)
+			-- 250 = 25 * 10，丢弃 250..255 避免 %10 偏差
+			if b < 250 then
+				out[#out + 1] = tostring(b % 10)
+				need = need - 1
+				if need == 0 then break end
+			end
+		end
+	end
+	if need > 0 then
+		seed_random_fallback()
+		for _ = 1, need do out[#out + 1] = tostring(math.random(0, 9)) end
+	end
+	return table.concat(out)
+end
+
+local function random_hex(nbytes)
+	local data = urandom_bytes(nbytes)
+	if data then
+		return (data:gsub(".", function(c) return string.format("%02x", c:byte()) end))
+	end
+	seed_random_fallback()
+	local out = {}
+	for i = 1, nbytes do out[i] = string.format("%02x", math.random(0, 255)) end
+	return table.concat(out)
 end
 
 local function mac_normalize(mac)
@@ -998,11 +1066,11 @@ local function gen_id(st)
 	for _, t in ipairs(st.tokens) do used[t.id] = true end
 	local i = 0
 	while i < 100 do
-		local id = string.format("t%x%03x", now() % 0xffffffffff, math.random(0, 0xfff))
+		local id = string.format("t%x%s", now() % 0xffffffffff, random_hex(2))
 		if not used[id] then return id end
 		i = i + 1
 	end
-	return "t" .. tostring(now()) .. tostring(math.random(1000, 9999))
+	return "t" .. tostring(now()) .. random_hex(2)
 end
 
 local function gen_code(st, len)
@@ -1012,9 +1080,7 @@ local function gen_code(st, len)
 	local used = {}
 	for _, t in ipairs(st.tokens) do used[t.code] = true end
 	for _ = 1, 500 do
-		local parts = {}
-		for i = 1, len do parts[i] = tostring(math.random(0, 9)) end
-		local code = table.concat(parts)
+		local code = random_digits(len)
 		if not used[code] then return code end
 	end
 	return nil
