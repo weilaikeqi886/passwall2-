@@ -1,0 +1,29 @@
+# python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# 本地构建/发布产物（安装包走 GitHub Releases）
+dist/
+release/*.tar.gz
+release/*.run
+release/*.sha256
+release/passwall2-token-preview-*/payload/packages/
+
+# 镜像/磁盘
+*.img
+*.img.gz
+*.vhd
+*.vhdx
+*.qcow2
+*.iso
+
+# 备份/日志/临时
+*.bak
+*.bak.*
+*.log
+*.tmp
+*.swp
+router-preclean-backup/

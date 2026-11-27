@@ -1,0 +1,9 @@
+#!/bin/sh
+# LAN 接口 up 时重新应用门户规则（fw4 重载后集合会被清空）
+[ "$ACTION" = "ifup" ] || exit 0
+case "$INTERFACE" in
+	lan)
+		( lua /usr/share/pw2token/cli.lua apply >/dev/null 2>&1 ) &
+		;;
+esac
+exit 0

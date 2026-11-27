@@ -1,0 +1,17 @@
+{
+	"admin/services/pw2token": {
+		"title": "PassWall2 口令器",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "pw2token/main"
+		}
+	},
+	"admin/services/pw2token/api": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.pw2token",
+			"function": "action_api"
+		}
+	}
+}

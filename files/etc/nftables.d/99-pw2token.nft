@@ -1,0 +1,65 @@
+# PassWall2 口令器 —— 强制门户 / 绑定放行规则
+# 本文件由 fw4 在 `table inet fw4` 内部加载（/etc/nftables.d/*.nft）
+# 集合内容由 /usr/share/pw2token/pw2token 守护进程动态维护，不要手工写元素。
+#
+# 逻辑：
+#   1. 只处理从 LAN 接口进来的流量；
+#   2. 白名单 / 已绑定 MAC 直接放行（交给 fw4 与 PassWall2 处理）；
+#      例外：已绑定 MAC 发往国内 IP 的 ICMP 在放行前被 cn_nets 兜底丢弃
+#      （ICMP 不经过 PassWall2 代理，只能由本规则阻断）；
+#   3. enforce_nets 为空（门户关闭）时全部放行；
+#   4. 未绑定设备只允许：DHCP、路由器 DNS、路由器门户 80/443、LAN 内互访；
+#      出网 TCP 80 放行以便被 nat 链重定向到本机门户服务（127.0.0.1:2080）；
+#   5. 重定向服务统一返回 302 到口令页（text/html），避免安卓把响应当文件下载。
+#
+# pw2t_cn_nets 由 /usr/share/pw2token/cnlist.sh 按 settings.cn_block 动态维护：
+#   cn_block=true  -> 灌入中国国内 IPv4 CIDR（默认开启，ICMP 国内阻断）
+#   cn_block=false -> 清空集合（空集合不匹配任何流量 -> ICMP 放行）
+
+set pw2t_bound_macs { type ether_addr; }
+set pw2t_bound_ips { type ipv4_addr; }
+set pw2t_allow_macs { type ether_addr; }
+set pw2t_enforce_nets { type ipv4_addr; flags interval; }
+set pw2t_router_ips { type ipv4_addr; }
+set pw2t_lan_nets { type ipv4_addr; flags interval; }
+set pw2t_lan_ifs { type ifname; }
+# 中国国内 IPv4 CIDR 集合（ICMP 兜底阻断用）。空集合时不匹配任何流量。
+set pw2t_cn_nets { type ipv4_addr; flags interval; }
+
+chain pw2t_pre {
+	type filter hook prerouting priority raw; policy accept;
+
+	iifname != @pw2t_lan_ifs return
+	ether saddr @pw2t_allow_macs return
+	# 已绑定设备的 IPv4 ICMP：目的地址命中国内 CIDR 集合 -> 丢弃（计数便于验证）
+	# 说明：ICMP 不走 PassWall2 的 TCP/UDP 代理，开启「阻断国内域名/IP」时
+	#       仅靠 PassWall2 无法拦住绑定设备的 `ping 国内 IP`，这里用 nftables 兜底。
+	#       cn_block=false 时 cnlist.sh 会清空该集合，规则自然不生效。
+	ether saddr @pw2t_bound_macs meta nfproto ipv4 meta l4proto icmp \
+		ip daddr @pw2t_cn_nets counter drop
+	ether saddr @pw2t_bound_macs return
+	ip saddr != @pw2t_enforce_nets return
+
+	meta nfproto ipv4 udp dport 67 return
+	meta nfproto ipv4 ip daddr @pw2t_router_ips udp dport 53 return
+	meta nfproto ipv4 ip daddr @pw2t_router_ips tcp dport 53 return
+	meta nfproto ipv4 ip daddr @pw2t_router_ips tcp dport { 80, 443 } return
+	meta nfproto ipv4 ip daddr @pw2t_lan_nets return
+	meta nfproto ipv4 ip daddr 224.0.0.0/4 return
+	meta nfproto ipv4 ip daddr 255.255.255.255 return
+	meta nfproto ipv4 tcp dport 80 return
+	meta nfproto ipv4 ip daddr @pw2t_router_ips meta l4proto icmp return
+	meta nfproto ipv6 ip6 saddr fe80::/10 return
+	meta nfproto ipv6 ip6 daddr ff02::/16 return
+
+	counter drop
+}
+
+chain pw2t_redir {
+	type nat hook prerouting priority dstnat - 5; policy accept;
+
+	iifname @pw2t_lan_ifs ip saddr @pw2t_enforce_nets \
+		ether saddr != @pw2t_bound_macs ether saddr != @pw2t_allow_macs \
+		ip daddr != @pw2t_router_ips ip daddr != @pw2t_lan_nets \
+		tcp dport 80 redirect to :2080
+}
