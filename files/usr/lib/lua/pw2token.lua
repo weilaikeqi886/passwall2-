@@ -24,7 +24,7 @@ pcall(function() license = require "pw2license" end)
 
 local M = {}
 
-M.VERSION = "0.5.0"
+M.VERSION = "0.5.1"
 M.DIR = "/etc/pw2token"
 M.STATE_FILE = M.DIR .. "/state.json"
 M.LOCK_DIR = "/tmp/.pw2token.lock"

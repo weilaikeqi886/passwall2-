@@ -137,7 +137,7 @@ elseif cmd == "license-grace" then
 		out_json({ ok = false, error = err, message = err, code = ecode })
 		os.exit(1)
 	end
-	out_json({ ok = true, licensed = true, until = until_ts, applied = st.applied ~= false,
+	out_json({ ok = true, licensed = true, ["until"] = until_ts, applied = st.applied ~= false,
 		license = st })
 elseif cmd == "license-guard" then
 	local ok, err = core.license_guard()

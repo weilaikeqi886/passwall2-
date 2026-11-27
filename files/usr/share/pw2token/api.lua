@@ -78,7 +78,7 @@ local ok_run, err_run = pcall(function()
 				licensed = true,
 				license = st,
 				applied = st.applied ~= false,
-				until = until_ts,
+				["until"] = until_ts,
 				message = "已启用 24 小时宽限，请尽快续费",
 			}
 		else

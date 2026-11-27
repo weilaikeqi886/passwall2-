@@ -5,7 +5,7 @@
 > 手机连上 Wi-Fi 后自动弹出口令页；输入管理员为某个节点生成的口令后，这台手机才会被放行，并且**按口令对应的 PassWall2 节点**上网。
 > 没有口令的设备只能看到门户页，其他外网流量全部阻断。
 
-- 当前版本：`0.6.0-licensed`（**需授权版**，口令器 `0.5.0`）
+- 当前版本：`0.6.1-licensed`（**需授权版**，口令器 `0.5.1`）
 - 适用系统：**iStoreOS 25.12.x / OpenWrt 25.12+（apk 包管理）、x86_64**
 - 依赖：`firewall4`（nftables）、LuCI、PassWall2、`openssl-util`（授权校验）
 - 纯 Lua / Shell / 浏览器 JS 实现，**无编译产物**；授权离线校验、不联网
@@ -79,7 +79,7 @@
 ### 方式一（推荐）：iStore「手动安装 → 离线安装」
 
 1. 到本仓库的 [Releases](https://github.com/weilaikeqi886/passwall2-/releases) 下载
-   `passwall2-token-0.6.0-licensed-x86_64.run`（约 42.7 MB，已内置 PassWall2 本体、中文包、xray/sing-box 核心与依赖）；
+   `passwall2-token-0.6.1-licensed-x86_64.run`（约 42.7 MB，已内置 PassWall2 本体、中文包、xray/sing-box 核心与依赖）；
 2. 打开 LuCI → **iStore → 手动安装 → 离线安装**，选择该 `.run` 文件上传安装；
 3. 等待提示成功（约 10~30 秒，期间网络可能短暂中断 2~5 秒）。
 
@@ -197,6 +197,9 @@ sh /usr/share/pw2token/uninstall.sh --purge --purge-passwall
 
 ## 版本
 
+- `0.5.1`（需授权版）：
+  - 修复 Lua 5.1 下 `cli.lua`/`api.lua` 把保留字 `until` 用作表键导致的语法错误（`unexpected symbol near 'until'`），该问题会导致安装初始化失败；
+  - 包版本同步修正为 `0.6.1-licensed`。
 - `0.5.0`（需授权版）：
   - 新增 SoftGate 兼容的离线一机一码授权（SG1 + Ed25519，内置公钥验签，不联网）；
   - 未授权/过期/设备不符/旧序号回放自动锁定门户与 ACL，管理页可导入授权；
