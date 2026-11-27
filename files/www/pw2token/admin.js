@@ -8,7 +8,7 @@
 		if (q.get('luci')) LUCI_BASE = decodeURIComponent(q.get('luci'));
 	} catch (e) { /* ignore */ }
 	var API = LUCI_BASE + '/admin/services/pw2token/api';
-	var state = { nodes: [], tokens: [], bound: [], settings: {}, status: null };
+	var state = { nodes: [], tokens: [], bound: [], settings: {}, status: null, license: null };
 
 	function $(id) { return document.getElementById(id); }
 	function esc(s) {
@@ -132,16 +132,123 @@
 		}
 	});
 
+	/* ---------------- 授权（需授权版） ---------------- */
+
+	function licState() {
+		return state.license || (state.status && state.status.license) || {};
+	}
+	function licBadgeClass(L) {
+		if (!L || !L.active) return 'err';
+		return L.graceActive ? 'grace' : 'ok';
+	}
+	function licStatusText(L) {
+		if (!L) return '读取中…';
+		if (L.active) return L.graceActive ? '宽限中（24 小时）' : '已授权';
+		return L.reasonText || '未授权';
+	}
+	function activateTab(name) {
+		document.querySelectorAll('.tab').forEach(function (t) {
+			t.classList.toggle('active', t.getAttribute('data-tab') === name);
+		});
+		document.querySelectorAll('.tabpane').forEach(function (p) {
+			p.classList.toggle('active', p.id === 'pane-' + name);
+		});
+	}
+
+	function renderLicenseBanner() {
+		var banner = $('license-banner');
+		if (!banner) return;
+		var L = licState();
+		if (L.active) { banner.style.display = 'none'; return; }
+		banner.style.display = '';
+		var txt = $('license-banner-text');
+		if (txt) {
+			txt.innerHTML = '<b>系统未授权：口令器功能已锁定</b>　' + esc(L.reasonText || '请导入有效授权码。')
+				+ '（强制门户保持关闭，已清理口令器写入的 ACL/防火墙集合；导入后自动恢复）';
+		}
+	}
+
+	function renderLicense() {
+		var L = licState();
+		var S = state.status || {};
+		if (!state.license) state.license = S.license || null;
+		var dev = $('lic-device');
+		if (dev) dev.textContent = L.devicePretty || '—';
+		var wm = $('lic-watermark');
+		if (wm) {
+			wm.textContent = (L.customer || L.seq) ? ('授权给：' + (L.customer || '—')
+				+ (L.seq ? ' · 序号 ' + L.seq : '') + (L.tag ? ' · 标记 ' + L.tag : '')) : '';
+		}
+		var badge = $('lic-status-badge');
+		if (badge) {
+			badge.className = 'lic-badge ' + licBadgeClass(L);
+			badge.textContent = licStatusText(L);
+		}
+		var detail = $('lic-detail');
+		if (detail) {
+			var lines = [];
+			if (L.active) {
+				lines.push('<div><span class="k">到期时间</span>' + esc(fmtTime(L.exp))
+					+ (L.remainingDays > 0 ? '（剩余 ' + L.remainingDays + ' 天）' : '') + '</div>');
+				lines.push('<div><span class="k">生效时间</span>' + esc(fmtTime(L.nbf)) + '</div>');
+				if (L.graceUntil > 0) {
+					lines.push('<div><span class="k">宽限至</span>' + esc(fmtTime(L.graceUntil)) + '</div>');
+				}
+			} else {
+				lines.push('<div><span class="k">原因</span>' + esc(L.reasonText || '未导入授权码') + '</div>');
+				if (L.exp > 0) {
+					lines.push('<div><span class="k">原到期</span>' + esc(fmtTime(L.exp))
+						+ (L.graceUsed ? '（本期宽限已用）' : '') + '</div>');
+				}
+				lines.push('<div><span class="k">设备码</span>请确认复制的是本机设备码</div>');
+			}
+			detail.innerHTML = lines.join('');
+		}
+		var graceBtn = $('btn-license-grace');
+		if (graceBtn) {
+			var canGrace = (!L.active && L.reason === 'expired' && !L.graceUsed);
+			graceBtn.style.display = canGrace ? '' : 'none';
+		}
+		// 未授权时不允许开启强制门户（后端也会拒绝并给出中文提示）
+		var sel = $('set-enabled');
+		if (sel) {
+			sel.disabled = !L.active;
+			sel.title = L.active ? '' : '请先导入有效授权码后再开启强制门户';
+		}
+	}
+
+	function copyText(text, okMsg) {
+		if (!text) { toast('没有可复制的内容', 'err'); return; }
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(text).then(function () { toast(okMsg, 'ok'); },
+				function () { window.prompt('请手动复制', text); });
+			return;
+		}
+		window.prompt('请手动复制', text);
+	}
+
+	function renderImportBusy(busy) {
+		var btn = $('btn-license-activate');
+		if (btn) { btn.disabled = !!busy; btn.textContent = busy ? '正在导入并生效…' : '导入并生效'; }
+	}
+
 	/* ---------------- 渲染 ---------------- */
 
 	function renderBadges() {
 		var st = state.status || {};
 		var p2 = st.passwall2 || {};
+		var L = state.license || st.license || {};
 		var items = [];
 		if (p2.installed) {
 			items.push('<span class="badge ok">PassWall2 已安装' + (p2.running ? ' · 运行中' : ' · 未运行') + '</span>');
 		} else {
 			items.push('<span class="badge err">未检测到 PassWall2</span>');
+		}
+		if (L.active) {
+			items.push('<span class="badge ok">授权：<b>' + (L.graceActive ? '宽限中' : '已授权') + '</b>'
+				+ (L.remainingDays > 0 ? ' · 剩余 ' + L.remainingDays + ' 天' : '') + '</span>');
+		} else {
+			items.push('<span class="badge err">授权：<b>未授权</b></span>');
 		}
 		items.push('<span class="badge ' + (st.enabled ? 'ok' : 'warn') + '">门户：<b>' + (st.enabled ? '已开启' : '已关闭') + '</b></span>');
 		items.push('<span class="badge ' + (st.cn_block ? 'warn' : '') + '">国内阻断：<b>' + (st.cn_block ? '已开启' : '已关闭') + '</b></span>');
@@ -312,6 +419,8 @@
 		renderTokens();
 		renderBindings();
 		fillSettings();
+		renderLicense();
+		renderLicenseBanner();
 		updateAllSelUI();
 	}
 
@@ -326,6 +435,7 @@
 			return api('status');
 		}).then(function (st) {
 			state.status = st;
+			state.license = st.license || null;
 			renderAll();
 		}).catch(function (err) {
 			$('token-list').innerHTML = '<div class="empty">加载失败：' + esc(err.message) + '</div>';
@@ -547,14 +657,55 @@
 	/* ---------------- 标签页 ---------------- */
 
 	document.querySelectorAll('.tab').forEach(function (tab) {
-		tab.addEventListener('click', function () {
-			document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
-			document.querySelectorAll('.tabpane').forEach(function (p) { p.classList.remove('active'); });
-			tab.classList.add('active');
-			var pane = $('pane-' + tab.getAttribute('data-tab'));
-			if (pane) pane.classList.add('active');
-		});
+		tab.addEventListener('click', function () { activateTab(tab.getAttribute('data-tab')); });
 	});
+	$('btn-goto-license').addEventListener('click', function () { activateTab('license'); });
+
+	/* ---------------- 授权：复制设备码 / 导入 / 宽限 ---------------- */
+
+	$('btn-copy-device').addEventListener('click', function () {
+		var L = licState();
+		copyText(L.devicePretty || L.device || '', '设备码已复制：' + (L.devicePretty || ''));
+	});
+
+	$('lic-file').addEventListener('change', function () {
+		var f = this.files && this.files[0];
+		if (!f) return;
+		var reader = new FileReader();
+		reader.onload = function () { $('lic-code').value = String(reader.result || '').trim(); };
+		reader.onerror = function () { toast('读取授权文件失败', 'err'); };
+		reader.readAsText(f);
+	});
+
+	$('btn-license-activate').addEventListener('click', guard(function () {
+		var code = ($('lic-code').value || '').trim();
+		var file = $('lic-file').files && $('lic-file').files[0];
+		if (!code && !file) { toast('请先粘贴授权码或选择 .lic 文件', 'err'); return Promise.resolve(); }
+		renderImportBusy(true);
+		function doActivate(text) {
+			return api('license_activate', { code: text }).then(function (res) {
+				toast(res.message || '授权已导入并生效', 'ok');
+				$('lic-code').value = '';
+				try { $('lic-file').value = ''; } catch (e) { /* ignore */ }
+				return loadAll();
+			}).finally(function () { renderImportBusy(false); });
+		}
+		if (code) return doActivate(code);
+		return new Promise(function (resolve) {
+			var reader = new FileReader();
+			reader.onload = function () { resolve(String(reader.result || '').trim()); };
+			reader.onerror = function () { resolve(''); };
+			reader.readAsText(file);
+		}).then(doActivate);
+	}));
+
+	$('btn-license-grace').addEventListener('click', guard(function () {
+		if (!confirm('确认使用本期唯一一次 24 小时宽限？\n宽限期间口令器恢复可用，到期后仍会锁定。')) return Promise.resolve();
+		return api('license_grace', {}).then(function (res) {
+			toast(res.message || '已启用 24 小时宽限，请尽快续费', 'ok');
+			return loadAll();
+		});
+	}));
 
 	/* ---------------- 启动 ---------------- */
 

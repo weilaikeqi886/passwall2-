@@ -14,6 +14,11 @@
 --   lua cli.lua create <node1,node2,...> [数量] [有效期分钟]
 --   lua cli.lua settings
 --   lua cli.lua set-enabled <0|1>
+--   lua cli.lua license               # 授权状态 + 设备码
+--   lua cli.lua license-device        # 只输出设备码
+--   lua cli.lua license-activate <授权码|.lic 文件路径>
+--   lua cli.lua license-grace         # 过期后申请 24h 宽限（每期一次）
+--   lua cli.lua license-guard         # 守护进程用：授权失效立即锁定/恢复
 --   lua cli.lua teardown            # 卸载时清理 (删除 ACL 段、恢复 acl_enable)
 --   lua cli.lua resolve <IP>        # 调试: 根据 IP 查 MAC
 
@@ -95,6 +100,49 @@ elseif cmd == "create" then
 elseif cmd == "settings" then
 	local st = core.load()
 	out_json({ settings = st.settings, acl = st.acl })
+elseif cmd == "license" then
+	local lst = core.license_state()
+	out_json({
+		ok = true,
+		licensed = lst.active == true,
+		license = lst,
+		summary = core.license_summary(),
+		module_available = core.license_available(),
+	})
+elseif cmd == "license-device" then
+	local lst = core.license_state()
+	out_json({ ok = true, device = lst.device or "", pretty = lst.devicePretty or "" })
+elseif cmd == "license-activate" then
+	local code = arg[2] or ""
+	-- 也接受 .lic 文件路径：文件存在时读取其内容
+	local f = io.open(code, "r")
+	if f then
+		code = f:read("*a") or ""
+		f:close()
+	end
+	if code:gsub("%s", "") == "" then
+		out_json({ ok = false, error = "用法: lua cli.lua license-activate <授权码或 .lic 文件>" })
+		os.exit(2)
+	end
+	local st, err, ecode = core.license_activate(code)
+	if not st then
+		out_json({ ok = false, error = err, message = err, code = ecode })
+		os.exit(1)
+	end
+	out_json({ ok = true, licensed = true, applied = st.applied ~= false, license = st,
+		error = st.applyError })
+elseif cmd == "license-grace" then
+	local st, err, ecode, until_ts = core.license_grace()
+	if not st then
+		out_json({ ok = false, error = err, message = err, code = ecode })
+		os.exit(1)
+	end
+	out_json({ ok = true, licensed = true, until = until_ts, applied = st.applied ~= false,
+		license = st })
+elseif cmd == "license-guard" then
+	local ok, err = core.license_guard()
+	out_json({ ok = (ok ~= false), error = err })
+	if ok == false then os.exit(1) end
 elseif cmd == "set-enabled" then
 	local _, err = core.set_settings({ enabled = (arg[2] == "1") })
 	out_json({ ok = (err == nil), error = err })
@@ -109,6 +157,6 @@ elseif cmd == "teardown" then
 	local ok, err = core.apply_with_state(core.load())
 	out_json({ ok = ok and true or false, error = err })
 else
-	print("usage: lua cli.lua <sync|apply|repair|status|nodes|list|bind|unbind-mac|unbind-token|delete-token|create|settings|set-enabled|resolve|teardown>")
+	print("usage: lua cli.lua <sync|apply|repair|status|nodes|list|bind|unbind-mac|unbind-token|delete-token|create|settings|license|license-device|license-activate|license-grace|license-guard|set-enabled|resolve|teardown>")
 	os.exit(2)
 end

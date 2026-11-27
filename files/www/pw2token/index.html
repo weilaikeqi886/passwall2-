@@ -139,6 +139,14 @@ label{display:block;font-size:13px;color:var(--sub);margin:0 0 8px}
     <button class="btn" id="btn-open2" type="button">打开网络</button>
   </div>
 
+  <div class="card hide" id="card-unlicensed">
+    <div class="state-icon wait">🔒</div>
+    <h1 class="center">系统未授权</h1>
+    <p class="desc center" id="unlicensed-desc">当前系统未授权，请联系网络管理员。</p>
+    <p class="tip">口令器尚未导入有效授权码，暂不可用于口令绑定；网络可正常使用。</p>
+    <button class="btn" id="btn-open3" type="button">打开网络</button>
+  </div>
+
   <div class="footer" id="footer">如需帮助，请联系网络管理员</div>
 </div>
 
@@ -168,7 +176,7 @@ label{display:block;font-size:13px;color:var(--sub);margin:0 0 8px}
   var ipTries = 0;
 
   function show(id) {
-    ['card-loading', 'card-bind', 'card-bound', 'card-off'].forEach(function (x) {
+    ['card-loading', 'card-bind', 'card-bound', 'card-off', 'card-unlicensed'].forEach(function (x) {
       $(x).classList.toggle('hide', x !== id);
     });
     boundVisible = (id === 'card-bound');
@@ -445,6 +453,13 @@ label{display:block;font-size:13px;color:var(--sub);margin:0 0 8px}
     $('portal-desc').textContent = st.desc || '请输入管理员提供的口令，绑定成功后即可正常上网。';
     if (st.footer) { $('footer').textContent = st.footer; }
     if (st.mac) { $('dev-mac').textContent = st.mac; $('bound-mac').textContent = st.mac; }
+    // 需授权版：未授权时门户功能锁定，显示「系统未授权」提示（网络可正常使用）
+    if (st.licensed === false) {
+      var reason = (st.license && st.license.reasonText) || '未导入有效授权码';
+      $('unlicensed-desc').textContent = '当前系统未授权：' + reason + '。请联系网络管理员。';
+      show('card-unlicensed');
+      return;
+    }
     if (st.bound) {
       showBound(st);
     } else if (st.settings_enabled === false) {
@@ -502,6 +517,7 @@ label{display:block;font-size:13px;color:var(--sub);margin:0 0 8px}
   });
   $('btn-open').addEventListener('click', openUrl);
   $('btn-open2').addEventListener('click', openUrl);
+  $('btn-open3').addEventListener('click', openUrl);
   loadStatus();
 })();
 </script>

@@ -24,6 +24,10 @@ command -v nft >/dev/null 2>&1 || fail "缺少 nftables"
 [ -x /usr/sbin/fw4 ] || [ -x /sbin/fw4 ] || command -v fw4 >/dev/null 2>&1 || fail "本固件不是 firewall4(nftables)，暂不支持"
 [ -x /etc/init.d/dnsmasq ] || true
 
+# 需授权版：运行时用 openssl 校验 SG1 授权码（iStoreOS 一般自带 openssl-util）。
+# 缺失不阻断安装，但会在管理页显示「缺少 openssl，无法校验授权」的中文提示。
+command -v openssl >/dev/null 2>&1 || say "警告: 未检测到 openssl，授权码将无法校验（请安装 openssl-util）"
+
 # ---------- 1. 探测 LAN ----------
 LAN_IF=$(uci -q get network.lan.device || true)
 [ -n "$LAN_IF" ] || LAN_IF=$(uci -q get network.lan.ifname || true)
@@ -58,6 +62,8 @@ cp -a etc/hotplug.d/iface/99-pw2token /etc/hotplug.d/iface/99-pw2token
 cp -a etc/nftables.d/99-pw2token.nft /etc/nftables.d/99-pw2token.nft
 mkdir -p /usr/lib/lua /usr/share/pw2token /usr/share/luci/menu.d
 cp -a usr/lib/lua/pw2token.lua /usr/lib/lua/pw2token.lua
+cp -a usr/lib/lua/pw2license.lua /usr/lib/lua/pw2license.lua
+cp -a usr/share/pw2token/license.pub /usr/share/pw2token/license.pub
 cp -a usr/share/pw2token/cli.lua /usr/share/pw2token/cli.lua
 cp -a usr/share/pw2token/api.lua /usr/share/pw2token/api.lua
 cp -a usr/share/pw2token/daemon.sh /usr/share/pw2token/daemon.sh
@@ -79,6 +85,7 @@ cp -a "$PKG_DIR/uninstall.sh" /usr/share/pw2token/uninstall.sh 2>/dev/null || tr
 chmod 0755 /etc/init.d/pw2token /etc/hotplug.d/iface/99-pw2token \
 	/usr/share/pw2token/daemon.sh /usr/share/pw2token/cnlist.sh /www/cgi-bin/pw2token
 chmod 0644 /etc/nftables.d/99-pw2token.nft /usr/lib/lua/pw2token.lua \
+	/usr/lib/lua/pw2license.lua /usr/share/pw2token/license.pub \
 	/usr/share/pw2token/cli.lua /usr/share/pw2token/api.lua /usr/share/pw2token/redirectd.lua \
 	/usr/share/ucode/luci/controller/pw2token.uc \
 	/usr/share/luci/menu.d/luci-app-pw2token.json \
@@ -127,6 +134,13 @@ if [ "$FIRST_INSTALL" = "1" ] && [ "${PW2TOKEN_ENABLE:-0}" != "1" ]; then
 	say "首次安装：强制门户默认关闭，请在管理页「设置」中开启"
 fi
 
+# 需授权版：首次安装不写入任何授权（未授权态，门户强制关闭），
+# 请在管理页「授权」页复制设备码 → 用授权码生成器签发 → 粘贴导入；
+# 升级安装时 /etc/pw2token/license.* 与 machine-id 会原样保留（设备码不变）。
+if [ "$FIRST_INSTALL" = "1" ]; then
+	say "需授权版：尚未导入授权码（功能已锁定）；管理页「授权」页可查看设备码并导入"
+fi
+
 # ---------- 6. 启动服务 ----------
 /etc/init.d/pw2token enable >/dev/null 2>&1 || true
 /etc/init.d/pw2token restart >/dev/null 2>&1 || true
@@ -138,6 +152,8 @@ say "安装完成"
 echo "----------------------------------------------"
 echo " 管理入口: LuCI → 服务 → PassWall2 口令器"
 echo "           http://$LAN_IP/cgi-bin/luci/admin/services/pw2token"
+echo " 授权步骤: 管理页「授权」→ 复制设备码 → 用授权码生成器签发 → 粘贴授权码导入"
 echo " 门户地址: http://$LAN_IP/pw2token/"
 echo " 命令行:   lua /usr/share/pw2token/cli.lua status"
+echo "           lua /usr/share/pw2token/cli.lua license"
 echo "----------------------------------------------"

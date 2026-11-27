@@ -17,10 +17,14 @@
 
 local jsonc = require "luci.jsonc"
 local fs = require "nixio.fs"
+-- 离线授权模块（需授权版）：SG1 + Ed25519 公钥验签 + 设备码。
+-- 模块文件缺失时按「未授权」处理（插件不会崩溃，管理页仍可打开）。
+local license = nil
+pcall(function() license = require "pw2license" end)
 
 local M = {}
 
-M.VERSION = "0.4.2"
+M.VERSION = "0.5.0"
 M.DIR = "/etc/pw2token"
 M.STATE_FILE = M.DIR .. "/state.json"
 M.LOCK_DIR = "/tmp/.pw2token.lock"
@@ -313,6 +317,131 @@ function M.detect_lan()
 		prefix = prefix,
 		cidr = net_addr(ip, prefix),
 	}
+end
+
+---------------------------------------------------------------------------
+-- 离线授权（需授权版）
+---------------------------------------------------------------------------
+-- 授权码/设备码算法与 SoftGate 完全兼容，客户继续用作者本机生成器签发；
+-- 插件内只有公钥，私钥/口令/生成器绝不进项目与安装包。
+
+-- 授权模块缺失时的兜底状态（不崩溃，按未授权锁定）
+local LICENSE_MODULE_MISSING = {
+	active = false, reason = "module_missing",
+	reasonText = "授权模块缺失（安装包不完整），请重新安装插件",
+	device = "", devicePretty = "", customer = "", seq = 0, tag = "",
+	iat = 0, nbf = 0, exp = 0, days = 0, now = 0, remainingDays = 0,
+	graceUntil = 0, graceUsed = false, graceActive = false,
+	watermark = "未授权", version = M.VERSION,
+}
+
+function M.license_available()
+	return license ~= nil
+end
+
+-- 完整授权状态（含设备码/客户/序号/到期等；只读，内部会推进防回拨高水位）
+function M.license_state()
+	if not license then return LICENSE_MODULE_MISSING end
+	local ok, st = pcall(license.state)
+	if not ok or type(st) ~= "table" then
+		local out = {}
+		for k, v in pairs(LICENSE_MODULE_MISSING) do out[k] = v end
+		out.reason = "error"
+		out.reasonText = "授权校验异常"
+		return out
+	end
+	return st
+end
+
+-- 管理页/状态接口用的授权摘要
+function M.license_summary()
+	local st = M.license_state()
+	return {
+		active = st.active == true,
+		reason = st.reason,
+		reasonText = st.reasonText,
+		device = st.device or "",
+		devicePretty = st.devicePretty or "",
+		customer = st.customer or "",
+		seq = tonumber(st.seq) or 0,
+		tag = st.tag or "",
+		nbf = tonumber(st.nbf) or 0,
+		exp = tonumber(st.exp) or 0,
+		days = tonumber(st.days) or 0,
+		now = tonumber(st.now) or now(),
+		remainingDays = tonumber(st.remainingDays) or 0,
+		graceUntil = tonumber(st.graceUntil) or 0,
+		graceUsed = st.graceUsed == true,
+		graceActive = st.graceActive == true,
+		watermark = st.watermark or "未授权",
+		version = st.version or M.VERSION,
+	}
+end
+
+function M.license_active()
+	return M.license_state().active == true
+end
+
+-- 导入授权码：验签 + 设备码匹配 + 防回滚/过期检查，成功后立即 apply 恢复门户/ACL。
+-- 返回 state 或 nil, 中文错误, 错误码
+function M.license_activate(code)
+	if not license then
+		return nil, LICENSE_MODULE_MISSING.reasonText, "module_missing"
+	end
+	local st, err, ecode = license.activate(code)
+	if not st then return nil, err, ecode end
+	local ok, aerr = M.apply()
+	st.applied = (ok ~= false)
+	if ok == false then st.applyError = aerr end
+	return st
+end
+
+-- 过期后申请 24 小时宽限（每个授权期一次），成功后 apply 恢复
+function M.license_grace()
+	if not license then
+		return nil, LICENSE_MODULE_MISSING.reasonText, "module_missing"
+	end
+	local st, err, ecode, until_ts = license.activate_grace()
+	if not st then return nil, err, ecode, until_ts end
+	local ok, aerr = M.apply()
+	st.applied = (ok ~= false)
+	if ok == false then st.applyError = aerr end
+	return st, nil, nil, until_ts
+end
+
+-- 未授权时用于 nft/ACL 的「空视图」：不修改 state 内的绑定数据（重新授权后可恢复），
+-- 但清空门户强制执行集合与 PassWall2 ACL。
+local function unlicensed_view(st)
+	return {
+		settings = {
+			enabled = false,
+			lan_if = st.settings.lan_if,
+			lan_ip = st.settings.lan_ip,
+			lan_cidr = st.settings.lan_cidr,
+			whitelist = {},
+			cn_block = false,
+		},
+		tokens = {},
+		acl = st.acl,
+	}
+end
+
+-- 守护进程周期调用（约 60 秒一次）：授权过期/回滚 → 自动锁定；
+-- 导入有效授权后 → 恢复 ACL/门户。状态未变化时不做任何操作（不重启 PassWall2）。
+function M.license_guard()
+	return with_lock(function()
+		local st = M.load()
+		if type(st.gate) ~= "table" then st.gate = { locked = false, was_enabled = false } end
+		local licensed = M.license_active()
+		local need = false
+		if licensed then
+			if st.gate.locked or st.gate.was_enabled then need = true end
+		else
+			if st.settings.enabled or not st.gate.locked then need = true end
+		end
+		if not need then return true end
+		return M.apply_with_state(st)
+	end)
 end
 
 ---------------------------------------------------------------------------
@@ -909,6 +1038,9 @@ end
 -- 批量创建口令
 function M.create_tokens(node_ids, count, validity_min)
 	return with_lock(function()
+		if not M.license_active() then
+			return nil, "口令器未授权：请先在管理页「授权」页导入有效授权码"
+		end
 		local st = M.load()
 		count = tonumber(count) or 1
 		if count < 1 then count = 1 end
@@ -1158,6 +1290,9 @@ end
 -- 注意: 调用方负责随后调用 apply
 function M.bind(code, mac, ip, hostname)
 	return with_lock(function()
+		if not M.license_active() then
+			return nil, "系统未授权：请管理员在管理页「授权」页导入有效授权码后再绑定", "system_unlicensed"
+		end
 		local st = M.load()
 		code = trim(code):gsub("%s", "")
 		mac = mac_normalize(mac)
@@ -1248,7 +1383,27 @@ function M.portal_status(remote_ip)
 		-- 已绑定设备：节点代理（PassWall2 ACL 实例）是否已生效。
 		-- 门户页只有等它为 true 才去请求 ipcheck，避免 ACL 未生效时把直连 IP 当成落地 IP。
 		proxy_ready = false,
+		-- 门户页展示的授权状态（未授权时不允许绑定，页面显示系统未授权提示）
+		licensed = false,
+		settings_enabled = st.settings.enabled and true or false,
 	}
+	local lstate = M.license_state()
+	res.licensed = lstate.active == true
+	res.license = {
+		active = res.licensed,
+		reason = lstate.reason,
+		reasonText = lstate.reasonText,
+		customer = lstate.customer or "",
+		exp = tonumber(lstate.exp) or 0,
+		remainingDays = tonumber(lstate.remainingDays) or 0,
+		graceActive = lstate.graceActive == true,
+	}
+	-- 未授权：门户功能锁定，不展示绑定表单（管理页仍可正常打开用于导入授权码）
+	if not res.licensed then
+		res.bound = false
+		res.settings_enabled = false
+		return res
+	end
 	if not res.in_lan then return res end
 	local mac = M.resolve_mac(remote_ip)
 	res.mac = mac
@@ -1304,6 +1459,7 @@ end
 function M.status()
 	local st = M.load()
 	local p2 = M.passwall2_info()
+	local lstate = M.license_state()
 	local total, bound, unused = #st.tokens, 0, 0
 	for _, t in ipairs(st.tokens) do
 		if t.state == "bound" then bound = bound + 1 elseif t.state == "unused" then unused = unused + 1 end
@@ -1312,6 +1468,10 @@ function M.status()
 		version = M.VERSION,
 		enabled = st.settings.enabled and true or false,
 		cn_block = st.settings.cn_block and true or false,
+		licensed = lstate.active == true,
+		license = M.license_summary(),
+		licenseReason = lstate.reason,
+		licenseReasonText = lstate.reasonText,
 		lan_if = st.settings.lan_if,
 		lan_ip = st.settings.lan_ip,
 		lan_cidr = st.settings.lan_cidr,
@@ -1331,21 +1491,45 @@ end
 -- 内部: 已加载 state 时执行应用
 function M.apply_with_state(st)
 	if not st then st = M.load() end
+	if type(st.gate) ~= "table" then st.gate = { locked = false, was_enabled = false } end
 
-	-- 过期清理
+	-- ---------- 授权门禁 ----------
+	-- 未授权（未导入/过期/设备不符/重放/密钥或 openssl 缺失）：强制关闭强制门户，
+	-- 清空 pw2t_* ACL 与 nft 集合（门户不生效，网络恢复直连）；管理页仍可访问以便导入授权。
+	-- 管理员原本手动开启着门户时，用 gate.was_enabled 记住，导入有效授权后自动恢复。
+	local licensed = M.license_active()
+	if not licensed then
+		if st.settings.enabled then
+			st.settings.enabled = false
+			st.gate.was_enabled = true
+		end
+		st.gate.locked = true
+	else
+		if st.gate.was_enabled and not st.settings.enabled then
+			st.settings.enabled = true
+		end
+		st.gate.was_enabled = false
+		st.gate.locked = false
+	end
+
+	-- 过期清理（未授权时保留绑定数据，重新授权后 apply 可继续使用）
 	local expired = 0
-	for _, t in ipairs(st.tokens) do
-		if t.state == "bound" and t.expires_at and t.expires_at > 0 and now() >= t.expires_at then
-			M.unbind_token(st, t)
-			expired = expired + 1
+	if licensed then
+		for _, t in ipairs(st.tokens) do
+			if t.state == "bound" and t.expires_at and t.expires_at > 0 and now() >= t.expires_at then
+				M.unbind_token(st, t)
+				expired = expired + 1
+			end
 		end
 	end
 
+	local eff = licensed and st or unlicensed_view(st)
+
 	-- nft
-	local nft_ok, nft_err = M.nft_apply(st)
+	local nft_ok, nft_err = M.nft_apply(eff)
 
 	-- ACL
-	local acl_changed, need_restart, acl_err = M.acl_apply(st)
+	local acl_changed, need_restart, acl_err = M.acl_apply(eff)
 
 	M.save(st)
 
@@ -1354,9 +1538,11 @@ function M.apply_with_state(st)
 	end
 
 	if not nft_ok then
-		return false, nft_err or "nftables 应用失败", { expired = expired, acl_changed = acl_changed }
+		return false, nft_err or "nftables 应用失败",
+			{ expired = expired, acl_changed = acl_changed, licensed = licensed }
 	end
-	return true, nil, { expired = expired, acl_changed = acl_changed, acl_err = acl_err }
+	return true, nil,
+		{ expired = expired, acl_changed = acl_changed, acl_err = acl_err, licensed = licensed }
 end
 
 function M.apply()
@@ -1364,15 +1550,26 @@ function M.apply()
 	return M.apply_with_state(st)
 end
 
--- 守护进程循环调用：同步 nft + 过期
+-- 守护进程循环调用：同步 nft + 过期。未授权时用空视图，避免把已清理的集合又灌回去。
 function M.sync()
 	return with_lock(function()
 		local st = M.load()
+		if type(st.gate) ~= "table" then st.gate = { locked = false, was_enabled = false } end
+		local licensed = M.license_active()
+		if not licensed and st.settings.enabled then
+			st.settings.enabled = false
+			st.gate.was_enabled = true
+			st.gate.locked = true
+			M.save(st)
+			return M.apply_with_state(st)
+		end
 		local expired = 0
-		for _, t in ipairs(st.tokens) do
-			if t.state == "bound" and t.expires_at and t.expires_at > 0 and now() >= t.expires_at then
-				M.unbind_token(st, t)
-				expired = expired + 1
+		if licensed then
+			for _, t in ipairs(st.tokens) do
+				if t.state == "bound" and t.expires_at and t.expires_at > 0 and now() >= t.expires_at then
+					M.unbind_token(st, t)
+					expired = expired + 1
+				end
 			end
 		end
 		if expired > 0 then
@@ -1380,7 +1577,8 @@ function M.sync()
 			local ok, err = M.apply_with_state(st)
 			return ok, err
 		end
-		local ok, err = M.nft_apply(st)
+		local eff = licensed and st or unlicensed_view(st)
+		local ok, err = M.nft_apply(eff)
 		return ok, err
 	end)
 end
@@ -1479,6 +1677,13 @@ end
 function M.set_settings(new)
 	return with_lock(function()
 		local st = M.load()
+		if type(st.gate) ~= "table" then st.gate = { locked = false, was_enabled = false } end
+		local licensed = M.license_active()
+		-- 未授权时拒绝开启强制门户（其余设置允许保存，但门户不会生效）
+		local want_enable = type(new) == "table" and (new.enabled == true or new.enabled == "1" or new.enabled == 1)
+		if want_enable and not licensed then
+			return nil, "请先导入有效授权码后再开启强制门户"
+		end
 		for k, v in pairs(new or {}) do
 			if k == "enabled" then
 				st.settings.enabled = (v == true or v == "1" or v == 1)
@@ -1511,6 +1716,13 @@ function M.set_settings(new)
 				or k == "portal_title" or k == "portal_desc" or k == "portal_footer" then
 				st.settings[k] = tostring(v)
 			end
+		end
+		if not licensed then
+			-- 未授权：强制关闭门户；显式关闭则清除「授权恢复后自动开启」标记
+			if not st.settings.enabled then st.gate.was_enabled = false end
+			st.settings.enabled = false
+		elseif st.settings.enabled then
+			st.gate.was_enabled = false
 		end
 		M.save(st)
 		M.apply_with_state(st)

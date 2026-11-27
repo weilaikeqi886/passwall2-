@@ -67,11 +67,23 @@ if action == "status" then
 	-- 否则 ACL 尚未生效时流量走直连，会把手机直连 IP 误显示成「落地 IP」。
 	-- 旧版 core 无此字段时按未就绪处理（向后兼容）。
 	res.proxy_ready = (res.proxy_ready == true)
-	res.settings_enabled = core.load().settings.enabled and true or false
+	-- 需授权版：未授权时门户功能锁定（页面上显示「系统未授权」提示）
+	res.licensed = (res.licensed == true) and (core.license_active() == true)
+	if not res.licensed then
+		res.bound = false
+		res.settings_enabled = false
+	else
+		res.settings_enabled = core.load().settings.enabled and true or false
+	end
 	respond(res)
 	return
 elseif action == "bind" then
 	if method ~= "POST" then fail("请使用 POST") return end
+	-- 需授权版：未授权时拒绝公开绑定（中文提示；管理页可打开导入授权码）
+	if not core.license_active() then
+		fail("系统未授权，请联系管理员导入授权码后再绑定", { code = "system_unlicensed", licensed = false })
+		return
+	end
 	local code = params.token or ""
 	local mac = core.resolve_mac(remote_ip)
 	if not mac then fail("无法识别设备 MAC，请断开 Wi-Fi 后重新连接再试") return end

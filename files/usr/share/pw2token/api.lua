@@ -42,6 +42,48 @@ local ok_run, err_run = pcall(function()
 		res = core.status()
 		res.ok = true
 		res.passwall2_info = core.passwall2_info()
+	elseif action == "license_status" then
+		local lst = core.license_state()
+		res = {
+			ok = true,
+			licensed = lst.active == true,
+			license = lst,
+			summary = core.license_summary(),
+			module_available = core.license_available(),
+		}
+	elseif action == "license_activate" then
+		local code = tostring(params.code or "")
+		if code == "" then
+			res = { ok = false, error = "授权码为空", message = "请粘贴以 SG1. 开头的授权码（或 .lic 文件内容）" }
+		else
+			local st, err, ecode = core.license_activate(code)
+			if st then
+				res = {
+					ok = true,
+					licensed = true,
+					license = st,
+					applied = st.applied ~= false,
+					message = "授权已导入并生效",
+					error = st.applyError,
+				}
+			else
+				res = { ok = false, error = err, message = err, code = ecode }
+			end
+		end
+	elseif action == "license_grace" then
+		local st, err, ecode, until_ts = core.license_grace()
+		if st then
+			res = {
+				ok = true,
+				licensed = true,
+				license = st,
+				applied = st.applied ~= false,
+				until = until_ts,
+				message = "已启用 24 小时宽限，请尽快续费",
+			}
+		else
+			res = { ok = false, error = err, message = err, code = ecode }
+		end
 	elseif action == "nodes" then
 		res = { ok = true, nodes = core.list_nodes(), passwall2 = core.passwall2_info() }
 	elseif action == "list" then

@@ -50,7 +50,7 @@ fi
 # 5. 删除安装的文件
 rm -f /etc/init.d/pw2token
 rm -f /etc/hotplug.d/iface/99-pw2token
-rm -f /usr/lib/lua/pw2token.lua
+rm -f /usr/lib/lua/pw2token.lua /usr/lib/lua/pw2license.lua
 rm -rf /usr/share/pw2token
 rm -f /usr/share/luci/menu.d/luci-app-pw2token.json
 rm -f /usr/share/ucode/luci/controller/pw2token.uc
@@ -61,9 +61,10 @@ rm -rf /www/luci-static/resources/view/pw2token
 # 6. 状态数据
 if [ "$PURGE" = "1" ]; then
 	rm -rf /etc/pw2token
-	say "已删除状态数据 /etc/pw2token"
+	say "已删除状态数据 /etc/pw2token（含授权码 / 设备码 / 口令绑定）"
 else
-	say "已保留状态数据 /etc/pw2token/state.json（--purge 可删除）"
+	say "已保留状态数据 /etc/pw2token（含授权码与设备码 machine-id；--purge 可删除）"
+	say "重新安装后设备码不变，无需重新签发授权码"
 fi
 
 rm -rf /tmp/luci-indexcache* /tmp/luci-* 2>/dev/null || true

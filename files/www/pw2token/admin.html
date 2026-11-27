@@ -79,6 +79,23 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);cursor:poi
 .field{display:flex;flex-direction:column;gap:6px}
 .field label{color:var(--sub);font-size:12.5px}
 .warnbox{background:#fffaf0;border:1px solid #f3dfa9;color:#8a6100;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.6;margin-top:10px}
+/* 需授权版：未授权红色横幅 / 授权页 */
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-radius:12px;padding:11px 16px;margin:0 0 14px;font-size:13.5px;line-height:1.55;border:1px solid transparent}
+.banner.err{background:#fff5f6;border-color:#f5c3c9;color:#a92c3e}
+.banner .banner-text{flex:1;min-width:220px}
+.banner .btn{flex:none}
+.license-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.lic-device{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:1px;color:var(--text);word-break:break-all;margin:6px 0 8px;line-height:1.35}
+.lic-badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 13px;font-size:12.5px;font-weight:600;border:1px solid var(--line);background:#f8faff;color:var(--sub)}
+.lic-badge.ok{border-color:#bfe7d2;background:#f2fbf7;color:#1c7d50}
+.lic-badge.grace{border-color:#f3dfa9;background:#fffaf0;color:#9a6b00}
+.lic-badge.err{border-color:#f5c3c9;background:#fff5f6;color:#b3283a}
+.lic-kv{margin:8px 0 0;font-size:13px;color:var(--text);line-height:1.75}
+.lic-kv .k{color:var(--sub);display:inline-block;min-width:76px}
+.lic-watermark{color:var(--sub);font-size:12.5px;margin-top:8px}
+.lic-code{min-height:78px;font-size:12.5px;word-break:break-all}
+.lic-steps{margin:6px 0 0;padding-left:20px;color:var(--sub);font-size:12.5px;line-height:1.9}
+.lic-steps b{color:var(--text)}
 @media (max-width:640px){
   body{padding:10px}
   .hide-sm{display:none}
@@ -100,10 +117,17 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);cursor:poi
     <button class="btn ghost" id="btn-refresh-all" type="button">刷新状态</button>
   </div>
 
+  <!-- 需授权版：未授权时顶部红色横幅，引导到「授权」页导入授权码（不遮挡页面） -->
+  <div class="banner err" id="license-banner" style="display:none">
+    <div class="banner-text" id="license-banner-text">系统未授权：口令器功能已锁定，请导入有效授权码。</div>
+    <button class="btn sm" id="btn-goto-license" type="button">去导入授权码</button>
+  </div>
+
   <div class="tabs">
     <button class="tab active" data-tab="tokens" type="button">口令管理</button>
     <button class="tab" data-tab="bindings" type="button">绑定设备</button>
     <button class="tab" data-tab="settings" type="button">设置</button>
+    <button class="tab" data-tab="license" type="button">授权</button>
   </div>
 
   <!-- ============ 口令管理 ============ -->
@@ -220,9 +244,57 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);cursor:poi
       <div id="settings-status" class="hint">—</div>
     </div>
   </div>
+
+  <!-- ============ 授权（需授权版） ============ -->
+  <div class="tabpane" id="pane-license">
+    <div class="card">
+      <h2>授权信息 <span class="sub" style="font-weight:400">离线一机一码 · 不联网、不上传任何设备信息</span></h2>
+      <div class="license-grid">
+        <div>
+          <div class="hint">设备码（发给作者签发授权码；重刷固件/换硬件后会变）</div>
+          <div class="lic-device" id="lic-device">—</div>
+          <button class="btn ghost sm" id="btn-copy-device" type="button">复制设备码</button>
+          <div class="lic-watermark" id="lic-watermark"></div>
+        </div>
+        <div>
+          <div class="hint">授权状态</div>
+          <div id="lic-status-badge" class="lic-badge">读取中…</div>
+          <div class="lic-kv" id="lic-detail">—</div>
+        </div>
+      </div>
+
+      <div class="field" style="margin-top:18px">
+        <label>导入 / 续费授权码（粘贴 <code>SG1.</code> 开头的整行，或选择 .lic 文件）</label>
+        <textarea class="lic-code" id="lic-code" placeholder="SG1.……" spellcheck="false"></textarea>
+        <div class="toolbar" style="margin-top:8px">
+          <input type="file" id="lic-file" accept=".lic,.txt">
+          <button class="btn" id="btn-license-activate" type="button">导入并生效</button>
+          <button class="btn ghost" id="btn-license-grace" type="button" style="display:none">申请 24 小时宽限（本期仅一次）</button>
+        </div>
+      </div>
+
+      <div class="warnbox">
+        未导入有效授权码时，口令器功能锁定：强制门户保持关闭，已写入口令器的 PassWall2 访问控制规则与防火墙集合会被清理（网络恢复直连，不影响正常上网）；<b>管理页仍可打开用于导入授权码</b>。导入有效授权码后自动恢复。
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>签发 / 续费流程</h2>
+      <ol class="lic-steps">
+        <li>在「授权」页点「复制设备码」（形如 <code>A1B2C3-D4E5F6-708192-A3B4C5</code>）；</li>
+        <li>把设备码发给作者，用 SoftGate 授权码生成器（<b>作者本机工具，不随插件分发</b>）签发：
+          <code>python license_gen.py --issue --customer 客户名 --device &lt;设备码&gt; --days 30</code>；</li>
+        <li>把生成的 <code>SG1.…</code> 授权码粘贴到上方输入框 → 点「导入并生效」；</li>
+        <li><b>续费</b>：同一设备码重新签发（序号自动递增）→ 粘贴新授权码导入即可；旧授权码会被序号高水位拒绝；</li>
+        <li><b>设备码变化</b>（重刷固件/换硬件）：用新设备码重新签发授权码；</li>
+        <li>授权过期后可在「授权」页申请一次 24 小时宽限，用于过渡续费。</li>
+      </ol>
+      <div class="warnbox">依赖 <code>openssl-util</code>（OpenWrt/iStoreOS 通常自带）。若提示「系统缺少 openssl」，请先安装该依赖；授权校验失败不会崩溃，只显示中文提示并保持锁定。</div>
+    </div>
+  </div>
 </div>
 
 <div class="msg" id="msg"></div>
-<script src="/pw2token/admin.js?v=0.4.2"></script>
+<script src="/pw2token/admin.js?v=0.5.0"></script>
 </body>
 </html>
