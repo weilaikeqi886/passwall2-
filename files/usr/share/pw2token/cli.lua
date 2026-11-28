@@ -14,6 +14,7 @@
 --   lua cli.lua create <node1,node2,...> [数量] [有效期分钟]
 --   lua cli.lua settings
 --   lua cli.lua set-enabled <0|1>
+--   lua cli.lua set-block-webrtc <0|1>  # 可选 WebRTC/STUN 泄漏阻断开关（默认 0）
 --   lua cli.lua license               # 授权状态 + 设备码
 --   lua cli.lua license-device        # 只输出设备码
 --   lua cli.lua license-activate <授权码|.lic 文件路径>
@@ -146,6 +147,15 @@ elseif cmd == "license-guard" then
 elseif cmd == "set-enabled" then
 	local _, err = core.set_settings({ enabled = (arg[2] == "1") })
 	out_json({ ok = (err == nil), error = err })
+elseif cmd == "set-block-webrtc" then
+	-- 可选「阻断 WebRTC/STUN 泄漏」开关（默认关闭）。开启后 nft 集合 pw2t_webrtc_ports
+	-- 会灌入常见 STUN/TURN UDP 端口，关闭则清空集合。
+	local _, err = core.set_settings({ block_webrtc = (arg[2] == "1") })
+	local st = core.load()
+	local lst = core.license_state()
+	local eff = (lst.active == true and st.settings.block_webrtc) and true or false
+	out_json({ ok = (err == nil), error = err, block_webrtc = st.settings.block_webrtc and true or false,
+		effective = eff, ports = core.WEBRTC_PORTS_TEXT })
 elseif cmd == "resolve" then
 	out_json({ ip = arg[2], mac = core.resolve_mac(arg[2]), hostname = core.client_hostname(arg[2]) })
 elseif cmd == "teardown" then
@@ -157,6 +167,6 @@ elseif cmd == "teardown" then
 	local ok, err = core.apply_with_state(core.load())
 	out_json({ ok = ok and true or false, error = err })
 else
-	print("usage: lua cli.lua <sync|apply|repair|status|nodes|list|bind|unbind-mac|unbind-token|delete-token|create|settings|license|license-device|license-activate|license-grace|license-guard|set-enabled|resolve|teardown>")
+	print("usage: lua cli.lua <sync|apply|repair|status|nodes|list|bind|unbind-mac|unbind-token|delete-token|create|settings|license|license-device|license-activate|license-grace|license-guard|set-enabled|set-block-webrtc|resolve|teardown>")
 	os.exit(2)
 end

@@ -5,7 +5,7 @@
 > 手机连上 Wi-Fi 后自动弹出口令页；输入管理员为某个节点生成的口令后，这台手机才会被放行，并且**按口令对应的 PassWall2 节点**上网。
 > 没有口令的设备只能看到门户页，其他外网流量全部阻断。
 
-- 当前版本：`0.6.2-licensed`（**需授权版**，口令器 `0.5.2`）
+- 当前版本：`0.6.3-licensed`（**需授权版**，口令器 `0.5.3`）
 - 适用系统：**iStoreOS 25.12.x / OpenWrt 25.12+（apk 包管理）、x86_64**
 - 依赖：`firewall4`（nftables）、LuCI、PassWall2、`openssl-util`（授权校验）
 - 纯 Lua / Shell / 浏览器 JS 实现，**无编译产物**；授权离线校验、不联网
@@ -53,6 +53,7 @@
   换机需先在管理页解绑，或使用另一个未绑定口令。
 - **可选：阻断国内域名/IP（黑洞）**：绑定设备命中 `geosite:cn` / `geoip:cn` 时黑洞丢弃；另用 nftables 集合兜底阻断国内 IPv4 ICMP（列表自动同步），详见 [docs/CN_BLOCK.md](docs/CN_BLOCK.md)。
 - **白名单 / 有效期 / 解绑即断网 / 管理页与命令行**：详见下方说明。
+- **可选：阻断 WebRTC/STUN 泄漏**（默认关闭）：只丢弃常见 STUN/TURN UDP 端口，降低 WebRTC 暴露公网 IP 的风险；白名单设备豁免，可能影响视频通话/游戏语音，不防 mDNS/局域网候选，不改变出口网络栈。
 - **需授权版**：离线一机一码授权（Ed25519/SG1），未授权时自动锁定门户/ACL，导入授权码后恢复；详见上方说明。
 - **可卸载**：卸载后恢复防火墙与 `/www` 原样，不影响 PassWall2 本身。
 
@@ -79,7 +80,7 @@
 ### 方式一（推荐）：iStore「手动安装 → 离线安装」
 
 1. 到本仓库的 [Releases](https://github.com/weilaikeqi886/passwall2-/releases) 下载
-   `passwall2-token-0.6.2-licensed-x86_64.run`（约 42.7 MB，已内置 PassWall2 本体、中文包、xray/sing-box 核心与依赖）；
+   `passwall2-token-0.6.3-licensed-x86_64.run`（约 42.7 MB，已内置 PassWall2 本体、中文包、xray/sing-box 核心与依赖）；
 2. 打开 LuCI → **iStore → 手动安装 → 离线安装**，选择该 `.run` 文件上传安装；
 3. 等待提示成功（约 10~30 秒，期间网络可能短暂中断 2~5 秒）。
 
@@ -197,6 +198,10 @@ sh /usr/share/pw2token/uninstall.sh --purge --purge-passwall
 
 ## 版本
 
+- `0.5.3`（需授权版）：
+  - 新增可选的「阻断 WebRTC/STUN 泄漏」开关（默认关闭）：只在白名单放行之后、已绑定放行之前丢弃 LAN 设备发往 `3478-3480`、`5349`、`19302-19303` 的 UDP；不重启 PassWall2，不影响 TCP/HTTP/QUIC，不能防 mDNS/局域网候选，也不改变出口 OS 栈；
+  - 新增 [docs/ANTI_DETECT.md](docs/ANTI_DETECT.md) 防泄漏/反检测调研；
+  - 包版本 0.6.3-licensed。
 - `0.5.2`（需授权版）：
   - **修复口令随机性缺陷**：旧版 `gen_code` 使用 `math.random` 且从未 `randomseed`，Lua 5.1 新进程第一批随机数固定，重装后首个口令总是 `037771`；现改为读取 `/dev/urandom` + 拒绝采样，每次生成的首个口令随机；旧版已生成的口令仍兼容；
   - 口令 ID 的随机后缀也改用 `/dev/urandom`；

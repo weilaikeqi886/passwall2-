@@ -142,6 +142,8 @@ local ok_run, err_run = pcall(function()
 			enabled = (params.enabled == "1" or params.enabled == "true" or params.enabled == true),
 			cn_block = (params.cn_block == "1" or params.cn_block == "true"
 				or params.cn_block == true or params.cn_block == 1),
+			block_webrtc = (params.block_webrtc == "1" or params.block_webrtc == "true"
+				or params.block_webrtc == true or params.block_webrtc == 1),
 			portal_title = params.portal_title,
 			portal_desc = params.portal_desc,
 			portal_footer = params.portal_footer,
@@ -150,7 +152,13 @@ local ok_run, err_run = pcall(function()
 			whitelist = params.whitelist,
 		}
 		local settings, err = core.set_settings(new)
-		res = { ok = (settings ~= nil), settings = settings, cn_block = settings and settings.cn_block or false, error = err }
+		res = {
+			ok = (settings ~= nil),
+			settings = settings,
+			cn_block = settings and settings.cn_block or false,
+			block_webrtc = settings and settings.block_webrtc or false,
+			error = err,
+		}
 	elseif action == "repair" then
 		local ok, err = core.repair()
 		res = { ok = ok and true or false, error = err }

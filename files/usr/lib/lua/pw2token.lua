@@ -5,7 +5,8 @@
 --   /etc/pw2token/state.json  设置 + 口令 + 绑定记录 + 失败计数
 --   nftables table inet fw4    由 /etc/nftables.d/99-pw2token.nft 定义
 --                              set pw2t_bound_macs / pw2t_allow_macs /
---                              pw2t_enforce_nets / pw2t_router_ips / pw2t_lan_nets
+--                              pw2t_enforce_nets / pw2t_router_ips / pw2t_lan_nets /
+--                              pw2t_webrtc_ports（可选 WebRTC/STUN 阻断端口，按开关灌入/清空）
 --   /etc/config/passwall2      acl_rule 段（pw2t_<tokenid>）
 --
 -- 约定:
@@ -24,7 +25,7 @@ pcall(function() license = require "pw2license" end)
 
 local M = {}
 
-M.VERSION = "0.5.2"
+M.VERSION = "0.5.3"
 M.DIR = "/etc/pw2token"
 M.STATE_FILE = M.DIR .. "/state.json"
 M.LOCK_DIR = "/tmp/.pw2token.lock"
@@ -47,7 +48,14 @@ M.NFT_SET = {
 	lan = "pw2t_lan_nets",
 	ifaces = "pw2t_lan_ifs",
 	bound_ips = "pw2t_bound_ips",
+	webrtc = "pw2t_webrtc_ports",
 }
+
+-- 可选「阻断 WebRTC/STUN 泄漏」：常见 STUN/TURN UDP 端口（inet_service interval 集合）。
+-- 默认关闭（settings.block_webrtc = false）；开启后 pw2t_pre 链会丢弃局域网设备
+-- 发往这些 UDP 端口的流量（白名单设备豁免），用于降低浏览器 WebRTC 暴露公网 IP 的风险。
+M.WEBRTC_PORTS = { "3478-3480", "5349", "19302-19303" }
+M.WEBRTC_PORTS_TEXT = "3478/3479/3480、5349、19302/19303"
 
 ---------------------------------------------------------------------------
 -- 基础工具
@@ -478,7 +486,8 @@ function M.license_grace()
 end
 
 -- 未授权时用于 nft/ACL 的「空视图」：不修改 state 内的绑定数据（重新授权后可恢复），
--- 但清空门户强制执行集合与 PassWall2 ACL。
+-- 但清空门户强制执行集合与 PassWall2 ACL；WebRTC/STUN 阻断属于可选网络策略，
+-- 未授权时同样强制关闭（不执行任何由本插件写入的丢包策略）。
 local function unlicensed_view(st)
 	return {
 		settings = {
@@ -488,6 +497,7 @@ local function unlicensed_view(st)
 			lan_cidr = st.settings.lan_cidr,
 			whitelist = {},
 			cn_block = false,
+			block_webrtc = false,
 		},
 		tokens = {},
 		acl = st.acl,
@@ -531,6 +541,8 @@ local function default_settings()
 		max_fail = 8,
 		fail_window_sec = 600,
 		cn_block = false,
+		-- 可选：阻断 WebRTC/STUN 泄漏（默认关闭；旧 state 升级时自动补 false）
+		block_webrtc = false,
 		whitelist = {},
 	}
 end
@@ -560,6 +572,12 @@ local function normalize_state(st)
 		if st.settings[k] == nil then st.settings[k] = v end
 	end
 	if type(st.settings.whitelist) ~= "table" then st.settings.whitelist = {} end
+	-- 可选「阻断 WebRTC/STUN 泄漏」开关：旧 state 缺省 false（default_settings 已补齐），
+	-- 这里再把手工改成 "1"/1/"true" 之类的兼容值归一为布尔，保证 nft 侧判断稳定。
+	if type(st.settings.block_webrtc) ~= "boolean" then
+		local v = st.settings.block_webrtc
+		st.settings.block_webrtc = (v == true or v == 1 or v == "1" or v == "true")
+	end
 	if type(st.acl) ~= "table" then st.acl = { managed = false, sig = "" } end
 	if type(st.tokens) ~= "table" then st.tokens = {} end
 	if type(st.fails) ~= "table" then st.fails = {} end
@@ -1011,6 +1029,14 @@ local function build_nft_batch(st)
 		enforce[1] = st.settings.lan_cidr
 	end
 
+	-- 可选 WebRTC/STUN 泄漏阻断：开启时把常见 STUN/TURN UDP 端口灌入集合，
+	-- 关闭时清空集合（空集合不匹配任何流量 -> 规则存在但不生效）。
+	-- 集合在 /etc/nftables.d/99-pw2token.nft 中声明，fw4 重启后本函数会重新灌入。
+	local webrtc = {}
+	if st.settings.block_webrtc then
+		webrtc = M.WEBRTC_PORTS
+	end
+
 	local lines = {
 		"flush set inet fw4 " .. M.NFT_SET.bound,
 		nft_add_elements(M.NFT_SET.bound, bound),
@@ -1026,6 +1052,8 @@ local function build_nft_batch(st)
 		nft_add_elements(M.NFT_SET.lan, { st.settings.lan_cidr }),
 		"flush set inet fw4 " .. M.NFT_SET.ifaces,
 		nft_add_elements(M.NFT_SET.ifaces, { st.settings.lan_if }),
+		"flush set inet fw4 " .. M.NFT_SET.webrtc,
+		nft_add_elements(M.NFT_SET.webrtc, webrtc),
 	}
 	return table.concat(lines, "\n") .. "\n"
 end
@@ -1534,6 +1562,10 @@ function M.status()
 		version = M.VERSION,
 		enabled = st.settings.enabled and true or false,
 		cn_block = st.settings.cn_block and true or false,
+		-- 有效状态：未授权时本插件不执行任何丢包策略，故按 unlicensed_view 显示为关闭
+		-- （state 中保存的开关值不会被清除，重新授权后自动恢复生效）。
+		block_webrtc = (lstate.active == true and st.settings.block_webrtc) and true or false,
+		block_webrtc_ports = M.WEBRTC_PORTS_TEXT,
 		licensed = lstate.active == true,
 		license = M.license_summary(),
 		licenseReason = lstate.reason,
@@ -1755,6 +1787,10 @@ function M.set_settings(new)
 				st.settings.enabled = (v == true or v == "1" or v == 1)
 			elseif k == "cn_block" then
 				st.settings.cn_block = (v == true or v == "1" or v == 1)
+			elseif k == "block_webrtc" then
+				-- 可选 WebRTC/STUN 泄漏阻断开关（默认关闭）；未授权时仍可保存偏好，
+				-- 但 apply 使用 unlicensed_view -> 不会真的灌入丢包端口。
+				st.settings.block_webrtc = (v == true or v == "1" or v == 1)
 			elseif k == "whitelist" then
 				local wl = {}
 				if type(v) == "string" then

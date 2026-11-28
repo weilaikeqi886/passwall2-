@@ -8,7 +8,7 @@ return view.extend({
 	render: function () {
 		var base = location.pathname.replace(/\/admin\/services\/pw2token.*$/, '');
 		if (!base) base = '/cgi-bin/luci';
-		var url = '/pw2token/admin.html?luci=' + encodeURIComponent(base) + '&v=0.5.2';
+		var url = '/pw2token/admin.html?luci=' + encodeURIComponent(base) + '&v=0.5.3';
 		return E('div', { style: 'margin:-6px -10px' }, [
 			E('iframe', {
 				src: url,

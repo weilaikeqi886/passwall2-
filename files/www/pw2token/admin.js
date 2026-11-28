@@ -215,6 +215,12 @@
 			sel.disabled = !L.active;
 			sel.title = L.active ? '' : '请先导入有效授权码后再开启强制门户';
 		}
+		// 未授权时不执行任何丢包策略：WebRTC/STUN 阻断开关同样锁定（保存的偏好不会被清除）
+		var wb = $('set-block-webrtc');
+		if (wb) {
+			wb.disabled = !L.active;
+			wb.title = L.active ? '' : '请先导入有效授权码后再开启（未授权时不执行该网络策略）';
+		}
 	}
 
 	function copyText(text, okMsg) {
@@ -252,6 +258,7 @@
 		}
 		items.push('<span class="badge ' + (st.enabled ? 'ok' : 'warn') + '">门户：<b>' + (st.enabled ? '已开启' : '已关闭') + '</b></span>');
 		items.push('<span class="badge ' + (st.cn_block ? 'warn' : '') + '">国内阻断：<b>' + (st.cn_block ? '已开启' : '已关闭') + '</b></span>');
+		items.push('<span class="badge ' + (st.block_webrtc ? 'warn' : '') + '">WebRTC/STUN 阻断：<b>' + (st.block_webrtc ? '已开启' : '已关闭') + '</b></span>');
 		items.push('<span class="badge">LAN：<b>' + esc(st.lan_ip || '') + '</b> (' + esc(st.lan_cidr || '') + ')</span>');
 		items.push('<span class="badge">口令：<b>' + (st.token_bound || 0) + '</b> 已绑定 / <b>' + (st.token_unused || 0) + '</b> 未绑定</span>');
 		items.push('<span class="badge">ACL 规则：<b>' + (st.acl_rules || 0) + '</b></span>');
@@ -397,6 +404,8 @@
 		var s = state.settings || {};
 		$('set-enabled').value = s.enabled === false ? '0' : '1';
 		$('set-cn-block').value = s.cn_block ? '1' : '0';
+		var webrtcBox = $('set-block-webrtc');
+		if (webrtcBox) webrtcBox.checked = !!s.block_webrtc;
 		$('set-token-length').value = s.token_length || 6;
 		$('set-default-validity').value = s.default_validity_min || 0;
 		$('set-portal-title').value = s.portal_title || '网络口令绑定';
@@ -409,6 +418,7 @@
 			'门户地址：<a class="portal-link" href="http://' + esc(st.lan_ip || '') + '/pw2token/" target="_blank">http://' + esc(st.lan_ip || '') + '/pw2token/</a>',
 			'LAN 接口：<b>' + esc(st.lan_if || '') + '</b>　网关地址：<b>' + esc(st.lan_ip || '') + '</b>　网段：<b>' + esc(st.lan_cidr || '') + '</b>',
 			'PassWall2：' + (p2.installed ? ('已安装' + (p2.running ? '、运行中' : '、未运行') + '，访问控制开关=' + esc(p2.acl_enable || '0') + '，全局节点=' + esc(p2.global_node || '—')) : '未安装'),
+			'WebRTC/STUN 阻断：<b>' + (st.block_webrtc ? '已开启' : '已关闭') + '</b>' + (st.block_webrtc ? '（UDP ' + esc(st.block_webrtc_ports || '3478-3480、5349、19302-19303') + '）' : ''),
 			'当前 ACL 规则（本工具）：<b>' + (st.acl_rules || 0) + '</b> 条'
 		].join('<br>');
 	}
@@ -624,6 +634,7 @@
 		var data = {
 			enabled: $('set-enabled').value,
 			cn_block: $('set-cn-block').value,
+			block_webrtc: ($('set-block-webrtc') && $('set-block-webrtc').checked) ? '1' : '0',
 			token_length: $('set-token-length').value,
 			default_validity_min: $('set-default-validity').value,
 			portal_title: $('set-portal-title').value,
@@ -632,7 +643,10 @@
 			whitelist: $('set-whitelist').value
 		};
 		return api('settings_save', data).then(function () {
-			toast('已保存并应用' + (data.cn_block === '1' ? '（国内阻断已开启，PassWall2 将短暂重启）' : ''), 'ok');
+			var extra = '';
+			if (data.cn_block === '1') extra += '（国内阻断已开启，PassWall2 将短暂重启）';
+			if (data.block_webrtc === '1') extra += '（WebRTC/STUN 阻断已开启）';
+			toast('已保存并应用' + extra, 'ok');
 			return loadAll();
 		});
 	}));

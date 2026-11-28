@@ -7,14 +7,20 @@
 #   2. 白名单 / 已绑定 MAC 直接放行（交给 fw4 与 PassWall2 处理）；
 #      例外：已绑定 MAC 发往国内 IP 的 ICMP 在放行前被 cn_nets 兜底丢弃
 #      （ICMP 不经过 PassWall2 代理，只能由本规则阻断）；
-#   3. enforce_nets 为空（门户关闭）时全部放行；
-#   4. 未绑定设备只允许：DHCP、路由器 DNS、路由器门户 80/443、LAN 内互访；
+#   3. 可选「阻断 WebRTC/STUN 泄漏」：丢弃 LAN 设备发往常见 STUN/TURN UDP 端口的
+#      流量（默认关闭；放在白名单放行之后、已绑定放行之前，已绑定/未绑定设备同时覆盖）；
+#   4. enforce_nets 为空（门户关闭）时全部放行；
+#   5. 未绑定设备只允许：DHCP、路由器 DNS、路由器门户 80/443、LAN 内互访；
 #      出网 TCP 80 放行以便被 nat 链重定向到本机门户服务（127.0.0.1:2080）；
-#   5. 重定向服务统一返回 302 到口令页（text/html），避免安卓把响应当文件下载。
+#   6. 重定向服务统一返回 302 到口令页（text/html），避免安卓把响应当文件下载。
 #
 # pw2t_cn_nets 由 /usr/share/pw2token/cnlist.sh 按 settings.cn_block 动态维护：
 #   cn_block=true  -> 灌入中国国内 IPv4 CIDR（默认开启，ICMP 国内阻断）
 #   cn_block=false -> 清空集合（空集合不匹配任何流量 -> ICMP 放行）
+#
+# pw2t_webrtc_ports 由 pw2token.lua 的 build_nft_batch 按 settings.block_webrtc 维护：
+#   block_webrtc=true  -> 灌入常见 STUN/TURN UDP 端口（3478-3480、5349、19302-19303）
+#   block_webrtc=false -> 清空集合（默认；空集合不匹配任何流量 -> 规则不生效）
 
 set pw2t_bound_macs { type ether_addr; }
 set pw2t_bound_ips { type ipv4_addr; }
@@ -25,12 +31,21 @@ set pw2t_lan_nets { type ipv4_addr; flags interval; }
 set pw2t_lan_ifs { type ifname; }
 # 中国国内 IPv4 CIDR 集合（ICMP 兜底阻断用）。空集合时不匹配任何流量。
 set pw2t_cn_nets { type ipv4_addr; flags interval; }
+# 可选 WebRTC/STUN 泄漏阻断端口集合（STUN/TURN 常用 UDP 端口）。
+# 空集合时不匹配任何流量（开关关闭时即为此状态）。
+set pw2t_webrtc_ports { type inet_service; flags interval; }
 
 chain pw2t_pre {
 	type filter hook prerouting priority raw; policy accept;
 
 	iifname != @pw2t_lan_ifs return
 	ether saddr @pw2t_allow_macs return
+	# 可选「阻断 WebRTC/STUN 泄漏」（默认关闭）：
+	#   - 白名单设备已在上一行豁免；
+	#   - 本规则位于「已绑定 MAC 放行」之前，因此未绑定与已绑定设备都会被覆盖；
+	#   - udp dport 不限定 nfproto，同时匹配 IPv4/IPv6；集合为空时不匹配任何流量。
+	#   仅阻断常见 STUN/TURN UDP 端口，不影响 TCP/HTTP/QUIC，也不能防 mDNS/局域网候选。
+	iifname @pw2t_lan_ifs udp dport @pw2t_webrtc_ports counter drop
 	# 已绑定设备的 IPv4 ICMP：目的地址命中国内 CIDR 集合 -> 丢弃（计数便于验证）
 	# 说明：ICMP 不走 PassWall2 的 TCP/UDP 代理，开启「阻断国内域名/IP」时
 	#       仅靠 PassWall2 无法拦住绑定设备的 `ping 国内 IP`，这里用 nftables 兜底。
