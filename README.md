@@ -5,10 +5,29 @@
 > 手机连上 Wi-Fi 后自动弹出口令页；输入管理员为某个节点生成的口令后，这台手机才会被放行，并且**按口令对应的 PassWall2 节点**上网。
 > 没有口令的设备只能看到门户页，其他外网流量全部阻断。
 
-- 当前版本：`0.6.3-licensed`（**需授权版**，口令器 `0.5.3`）
+- 当前版本：`0.6.4`（口令器同版本 `0.6.4`；提供**需授权版 `licensed`** 与**免授权版 `free`** 两个安装包）
 - 适用系统：**iStoreOS 25.12.x / OpenWrt 25.12+（apk 包管理）、x86_64**
 - 依赖：`firewall4`（nftables）、LuCI、PassWall2、`openssl-util`（授权校验）
 - 纯 Lua / Shell / 浏览器 JS 实现，**无编译产物**；授权离线校验、不联网
+
+## 双安装包（0.6.4 起）
+
+从 0.6.4 起插件版本与安装包版本统一；每次修改同时构建、发布两份：
+
+| 安装包 | 是否需授权 | 管理页授权页 | 说明 |
+| --- | --- | --- | --- |
+| `passwall2-token-0.6.4-licensed-x86_64.run` | 需授权码 | 有 | 一机一码，导入 SG1 授权码后使用 |
+| `passwall2-token-0.6.4-free-x86_64.run` | **无需授权** | 隐藏 | 免授权版（非授权版），安装即用 |
+
+两包功能一致；免费版不包含授权码/私钥/生成器，只是跳过授权门禁。构建命令：
+
+```sh
+python tools/build_release.py --version 0.6.4
+```
+
+脚本会自动同步插件/前端版本、生成两份、保留本地旧版本（默认拒绝覆盖同版本，`--force` 才覆盖）。
+
+---
 
 ---
 
@@ -80,13 +99,13 @@
 ### 方式一（推荐）：iStore「手动安装 → 离线安装」
 
 1. 到本仓库的 [Releases](https://github.com/weilaikeqi886/passwall2-/releases) 下载
-   `passwall2-token-0.6.3-licensed-x86_64.run`（约 42.7 MB，已内置 PassWall2 本体、中文包、xray/sing-box 核心与依赖）；
+   `passwall2-token-0.6.4-licensed-x86_64.run` 或 `passwall2-token-0.6.4-free-x86_64.run`（约 42.7 MB，已内置 PassWall2 本体、中文包、xray/sing-box 核心与依赖）；
 2. 打开 LuCI → **iStore → 手动安装 → 离线安装**，选择该 `.run` 文件上传安装；
 3. 等待提示成功（约 10~30 秒，期间网络可能短暂中断 2~5 秒）。
 
 > `.run` 是自解压安装器，会一次性安装 PassWall2 + 口令器。
 > 安装完成后在 LuCI **服务** 菜单中会出现「PassWall 2」和「PassWall2 口令器」。
-> **本包为需授权版**：首次安装后未授权，请先打开「口令器 → 授权」导入授权码（见上方说明）。
+> 如需授权版：首次安装后请打开「口令器 → 授权」导入授权码；如果选择 free 免授权版，则安装后直接可用，无需授权。
 
 ### 方式二：源码上传（已在路由器装好 PassWall2 时）
 
@@ -198,6 +217,11 @@ sh /usr/share/pw2token/uninstall.sh --purge --purge-passwall
 
 ## 版本
 
+- `0.6.4`（双版本统一）：
+  - 插件/安装包版本号统一为 `0.6.4`，不再出现口令器 0.5.x / 安装包 0.6.x 两套版本；
+  - 每次发布同时构建 `-licensed`（需授权版）和 `-free`（免授权版/非授权版）两份；
+  - 通过 `files/usr/share/pw2token/EDITION` 区分，免授权版跳过授权门禁且管理页隐藏授权页；
+  - 新增 `tools/build_release.py` 自动双版本构建，本地旧版本只增不删。
 - `0.5.3`（需授权版）：
   - 新增可选的「阻断 WebRTC/STUN 泄漏」开关（默认关闭）：只在白名单放行之后、已绑定放行之前丢弃 LAN 设备发往 `3478-3480`、`5349`、`19302-19303` 的 UDP；不重启 PassWall2，不影响 TCP/HTTP/QUIC，不能防 mDNS/局域网候选，也不改变出口 OS 栈；
   - 新增 [docs/ANTI_DETECT.md](docs/ANTI_DETECT.md) 防泄漏/反检测调研；

@@ -70,6 +70,8 @@ cp -a usr/share/pw2token/daemon.sh /usr/share/pw2token/daemon.sh
 cp -a usr/share/pw2token/cnlist.sh /usr/share/pw2token/cnlist.sh
 cp -a usr/share/pw2token/redirectd.lua /usr/share/pw2token/redirectd.lua
 cp -a usr/share/pw2token/VERSION /usr/share/pw2token/VERSION
+cp -a usr/share/pw2token/EDITION /usr/share/pw2token/EDITION
+cp -a usr/share/pw2token/EDITION /usr/share/pw2token/EDITION
 cp -a usr/share/luci/menu.d/luci-app-pw2token.json /usr/share/luci/menu.d/luci-app-pw2token.json
 mkdir -p /usr/share/ucode/luci/controller
 cp -a usr/share/ucode/luci/controller/pw2token.uc /usr/share/ucode/luci/controller/pw2token.uc
@@ -86,7 +88,7 @@ chmod 0755 /etc/init.d/pw2token /etc/hotplug.d/iface/99-pw2token \
 	/usr/share/pw2token/daemon.sh /usr/share/pw2token/cnlist.sh /www/cgi-bin/pw2token
 chmod 0644 /etc/nftables.d/99-pw2token.nft /usr/lib/lua/pw2token.lua \
 	/usr/lib/lua/pw2license.lua /usr/share/pw2token/license.pub \
-	/usr/share/pw2token/cli.lua /usr/share/pw2token/api.lua /usr/share/pw2token/redirectd.lua \
+	/usr/share/pw2token/EDITION /usr/share/pw2token/cli.lua /usr/share/pw2token/api.lua /usr/share/pw2token/redirectd.lua \
 	/usr/share/ucode/luci/controller/pw2token.uc \
 	/usr/share/luci/menu.d/luci-app-pw2token.json \
 	/www/pw2token/index.html /www/pw2token/admin.html /www/pw2token/admin.js \

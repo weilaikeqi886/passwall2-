@@ -137,6 +137,21 @@
 	function licState() {
 		return state.license || (state.status && state.status.license) || {};
 	}
+	function isFreeEdition() {
+		var st = state.status || {};
+		return !!(st.free_edition || st.edition === 'free');
+	}
+	function applyEditionUI() {
+		var free = isFreeEdition();
+		document.body.classList.toggle('free-edition', free);
+		var tab = document.querySelector('.tab[data-tab="license"]');
+		if (tab) tab.style.display = free ? 'none' : '';
+		var banner = $('license-banner');
+		if (free && banner) banner.style.display = 'none';
+		// 免授权版没有授权页：如果当前正好停在授权页，切回口令管理
+		var pane = $('pane-license');
+		if (free && pane && pane.classList.contains('active')) activateTab('tokens');
+	}
 	function licBadgeClass(L) {
 		if (!L || !L.active) return 'err';
 		return L.graceActive ? 'grace' : 'ok';
@@ -147,6 +162,7 @@
 		return L.reasonText || '未授权';
 	}
 	function activateTab(name) {
+		if (name === 'license' && isFreeEdition()) name = 'tokens';
 		document.querySelectorAll('.tab').forEach(function (t) {
 			t.classList.toggle('active', t.getAttribute('data-tab') === name);
 		});
@@ -158,6 +174,7 @@
 	function renderLicenseBanner() {
 		var banner = $('license-banner');
 		if (!banner) return;
+		if (isFreeEdition()) { banner.style.display = 'none'; return; }
 		var L = licState();
 		if (L.active) { banner.style.display = 'none'; return; }
 		banner.style.display = '';
@@ -245,6 +262,9 @@
 		var p2 = st.passwall2 || {};
 		var L = state.license || st.license || {};
 		var items = [];
+		if (st.free_edition || st.edition === 'free') {
+			items.push('<span class="badge ok">免授权版 · 无需授权码</span>');
+		}
 		if (p2.installed) {
 			items.push('<span class="badge ok">PassWall2 已安装' + (p2.running ? ' · 运行中' : ' · 未运行') + '</span>');
 		} else {
@@ -446,6 +466,7 @@
 		}).then(function (st) {
 			state.status = st;
 			state.license = st.license || null;
+			applyEditionUI();
 			renderAll();
 		}).catch(function (err) {
 			$('token-list').innerHTML = '<div class="empty">加载失败：' + esc(err.message) + '</div>';

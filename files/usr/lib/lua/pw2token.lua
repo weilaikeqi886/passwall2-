@@ -25,7 +25,23 @@ pcall(function() license = require "pw2license" end)
 
 local M = {}
 
-M.VERSION = "0.5.3"
+M.VERSION = "0.6.4"
+
+-- 版本类型（由安装包写入 /usr/share/pw2token/EDITION）：
+--   licensed -> 需授权版（默认；缺文件也按此处理）
+--   free     -> 免授权版：跳过授权门禁，其余功能与授权版一致
+local function read_edition()
+	local f = io.open("/usr/share/pw2token/EDITION", "r")
+	if not f then return "licensed" end
+	local s = f:read("*l") or ""
+	f:close()
+	s = s:gsub("%s", "")
+	if s == "free" then return "free" end
+	return "licensed"
+end
+M.EDITION = read_edition()
+M.FREE = (M.EDITION == "free")
+
 M.DIR = "/etc/pw2token"
 M.STATE_FILE = M.DIR .. "/state.json"
 M.LOCK_DIR = "/tmp/.pw2token.lock"
@@ -417,6 +433,16 @@ end
 
 -- 完整授权状态（含设备码/客户/序号/到期等；只读，内部会推进防回拨高水位）
 function M.license_state()
+	if M.FREE then
+		return {
+			active = true, reason = "free", reasonText = "免授权版（无需授权码）",
+			watermark = "免授权版", version = M.VERSION,
+			device = "", devicePretty = "", customer = "", seq = 0, tag = "",
+			iat = 0, nbf = 0, exp = 0, days = 0, now = now(), remainingDays = 0,
+			graceUntil = 0, graceUsed = false, graceActive = false,
+			licenseFile = "",
+		}
+	end
 	if not license then return LICENSE_MODULE_MISSING end
 	local ok, st = pcall(license.state)
 	if not ok or type(st) ~= "table" then
@@ -461,6 +487,9 @@ end
 -- 导入授权码：验签 + 设备码匹配 + 防回滚/过期检查，成功后立即 apply 恢复门户/ACL。
 -- 返回 state 或 nil, 中文错误, 错误码
 function M.license_activate(code)
+	if M.FREE then
+		return nil, "免授权版无需导入授权码", "free_edition"
+	end
 	if not license then
 		return nil, LICENSE_MODULE_MISSING.reasonText, "module_missing"
 	end
@@ -474,6 +503,9 @@ end
 
 -- 过期后申请 24 小时宽限（每个授权期一次），成功后 apply 恢复
 function M.license_grace()
+	if M.FREE then
+		return nil, "免授权版无需授权码", "free_edition"
+	end
 	if not license then
 		return nil, LICENSE_MODULE_MISSING.reasonText, "module_missing"
 	end
@@ -1560,6 +1592,8 @@ function M.status()
 	end
 	return {
 		version = M.VERSION,
+		edition = M.EDITION,
+		free_edition = M.FREE,
 		enabled = st.settings.enabled and true or false,
 		cn_block = st.settings.cn_block and true or false,
 		-- 有效状态：未授权时本插件不执行任何丢包策略，故按 unlicensed_view 显示为关闭
