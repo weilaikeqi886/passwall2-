@@ -1,7 +1,7 @@
 # PassWall2 阻断中国国内域名与 IP（含已绑定口令的手机）
 
 > 适用环境：iStoreOS 25.12.6 (x86_64, firewall4/nftables) + PassWall2 **26.11.23** + 口令器（pw2token）**0.2.0+**
-> 最后更新：2026-11-26 01:18（CST）　状态：**已在测试路由器 192.168.1.2 上实施并验证通过（含 ICMP 国内阻断）**
+> 最后更新：2026-11-26 01:18（CST）　状态：**已在测试路由器 192.168.0.2 上实施并验证通过（含 ICMP 国内阻断）**
 > 交付物：本文档 + `tests/cn_block_test.sh`（PassWall2 分流方案验证）+ `tests/icmp_cn_test.sh`（ICMP 国内阻断验证）+ `files/usr/share/pw2token/cnlist.sh`（列表同步）
 
 ---
@@ -22,6 +22,31 @@
 **实测结果**（2026-11-26 00:38，`tests/cn_block_test.sh`）：`PASS=42 FAIL=0 WARN=0 RESULT=OK`。
 
 > 注意：本方案阻断的是**经 PassWall2 代理的 TCP/UDP 访问**。**ICMP（ping）已由口令器内置的 nftables 兜底补上**（见 [§11 ICMP 国内阻断](#11-icmp-国内阻断nftables-兜底已内置开启)），绑定设备 ping 国内 IPv4 会被丢弃；PassWall2 内置直连白名单 IP 的 TCP/UDP 访问仍属已知边界，见 [§8 限制](#8-限制与已知边界)。
+
+### Google 登录/Google 服务自动例外（0.6.5 起）
+
+开启国内阻断后，部分 Google 认证域名可能被解析到国内缓存 IP，命中 `geoip:cn`，或者被错误归入 `geosite:cn`，表现为：
+
+- TikTok/YouTube 的「通过 Google 账号登录」一直停在“正在验证…”；
+- 但浏览器访问普通国外网站、TikTok 视频、Speedtest、ip.sb 都正常。
+
+0.6.5 起，口令器开启国内阻断时会自动在 `cn_block` 规则组中创建一条**优先执行的例外规则**：
+
+```text
+shunt_rules: pw2_google
+  group       = cn_block
+  domain_list = geosite:google
+  network     = tcp,udp
+  (wrapper)   pw2_google = _default  → 走真实节点/远程 DNS
+```
+
+并把 `pw2_google` 用 `uci reorder` 排到 `cn_block` 之前。效果：
+
+- Google 域名优先按真实节点代理、远程 DNS 解析；
+- 解析后的 Google IP 不再被后面的 `geoip:cn` 黑洞规则误伤；
+- 国内域名/IP 阻断仍继续生效，不需要关闭整个开关。
+
+如果某些 Google 登录域名仍不在 `geosite:google` 内，可在 PassWall2 分流规则里给 `pw2_google` 的 `domain_list` 追加明确域名（例如 `google.com.br`、`recaptcha.net` 等）后再测试。
 
 ---
 
@@ -122,7 +147,7 @@ config acl_rule 'pw2t_xxxx'
 
 ### 3.1 管理页开关
 
-口令器管理页：`LuCI → 服务 → PassWall2 口令器`（`http://192.168.1.1/cgi-bin/luci/admin/services/pw2token`）
+口令器管理页：`LuCI → 服务 → PassWall2 口令器`（`http://192.168.100.1/cgi-bin/luci/admin/services/pw2token`）
 → **设置** → **「阻断国内域名/IP（黑洞）」** 下拉选「开启」→ 保存。
 
 保存后：`acl_apply` 会把所有绑定设备 ACL 节点映射到 `pw2cn_*` wrapper（自动创建缺失的 wrapper / `cn_block` 分流规则），并重启 PassWall2，约 **10~20 秒**后生效。
@@ -215,7 +240,7 @@ uci commit passwall2
 ### 5.2 为真实节点创建 wrapper（幂等）
 
 ```sh
-NODE=NODEID            # 改成真实节点 id
+NODE=lSYVGWdi            # 改成真实节点 id
 W="pw2cn_$NODE"
 if ! uci -q get "passwall2.$W" >/dev/null 2>&1; then
   T=$(uci -q get "passwall2.$NODE.type")
@@ -289,7 +314,7 @@ echo "exit=$?"   # 0=OK；结果同时写入 /tmp/cn_block_test_result.json
 脚本做的事（全部自动清理，可重复运行）：
 
 1. **前置检查**：PassWall2 运行、`cn_block` 分流规则、口令器 `cn_block=true`、存在已绑定设备；
-2. **虚拟手机**：`ip netns` + `veth` 挂到 `br-lan`，MAC `02:aa:bb:cc:dd:02`，IP `192.168.1.222`（不与用户设备冲突）；
+2. **虚拟手机**：`ip netns` + `veth` 挂到 `br-lan`，MAC `02:aa:bb:cc:dd:02`，IP `192.168.100.222`（不与用户设备冲突）；
 3. **临时口令**：`cli.lua create <真实节点>` 创建 → 从虚拟手机走**门户 CGI** `POST /cgi-bin/pw2token?action=bind` 绑定；
 4. **配置级验证**：该设备实例生成配置含 `geosite-cn`+`geoip-cn`+`action:reject`，`acl_rule.node=pw2cn_*`，所有用户绑定设备同样为 wrapper；
 5. **端到端验证**（虚拟手机）：
@@ -312,7 +337,7 @@ RESULT=OK  （国内域名/IP 阻断对已绑定设备生效，国外正常，�
 [PASS] 分流规则段 cn_block.domain_list=geosite:cn
 [PASS] 分流规则段 cn_block.ip_list=geoip:cn
 [PASS] 口令器 cn_block 开关=开启
-[PASS] 临时设备 ACL 节点 = pw2cn_NODEID（wrapper 已映射）
+[PASS] 临时设备 ACL 节点 = pw2cn_lSYVGWdi（wrapper 已映射）
 [PASS] nft 已把该设备的 DNS 劫持到专属 dnsmasq（绑定设备生效）
 [PASS] 实例 pw2t_xxx: 含 geosite-cn+geoip-cn reject 规则   ×4
 [PASS] 国内域名 www.baidu.com DNS 解析被阻断（无 A 记录）
@@ -332,8 +357,8 @@ RESULT=OK  （国内域名/IP 阻断对已绑定设备生效，国外正常，�
 |---|---|
 | PassWall2 | `luci-app-passwall2-26.11.23-r1`，sing-box 1.14.4，运行中 |
 | 分流规则 | `passwall2.cn_block`（group=`cn_block`，domain_list=`geosite:cn`，ip_list=`geoip:cn`，network=`tcp,udp`，remarks=阻断中国国内域名与IP） |
-| wrapper | 3 个：`pw2cn_NODEID`、`pw2cn_NODEID`、`pw2cn_NODEID`（`protocol=_shunt`，`cn_block=_blackhole`，`default_node`=真实节点） |
-| ACL 绑定 | 3 台设备（`aa:bb:cc:dd:ee:ff`、`aa:bb:cc:dd:ee:ff`、`aa:bb:cc:dd:ee:ff`）→ 均 `pw2cn_NODEID`（用户实测期间自行换绑，映射自动跟随） |
+| wrapper | 3 个：`pw2cn_AZNCuqVZ`、`pw2cn_zgIQ9mVG`、`pw2cn_lSYVGWdi`（`protocol=_shunt`，`cn_block=_blackhole`，`default_node`=真实节点） |
+| ACL 绑定 | 3 台设备（`0e:6c:66:82:d2:75`、`86:5a:0a:22:0c:72`、`a6:f2:5a:a1:b7:03`）→ 均 `pw2cn_lSYVGWdi`（用户实测期间自行换绑，映射自动跟随） |
 | 生成配置 | 3 个 `/tmp/etc/passwall2/acl/pw2t_*.json` 均含 `action:reject`（geosite-cn+geoip-cn），`sing-box check` 全 OK |
 | 口令器 | v0.2.0，`cn_block=true`，token 21 条、bound 3 台，数据完好（节点段 71 个真实节点无缺失，仅新增 3 个 wrapper） |
 | nftables | `table inet passwall2` 存在，绑定设备 DNS/透明代理规则正常（`nft list table inet passwall2`） |
@@ -542,7 +567,7 @@ sh /tmp/pw2token-install/tests/icmp_cn_test.sh 2>&1 | tee /tmp/icmp_cn_test.out
 echo "exit=$?"    # 0=OK；结果同时写入 /tmp/icmp_cn_test_result.json
 ```
 
-脚本流程：检查规则/集合与用户数据快照 → netns 虚拟手机（MAC `02:aa:bb:cc:dd:0b`、IP `192.168.1.241`）→ 门户 CGI 绑定临时口令（真实节点）→ 等 PassWall2 就绪 → **ping 国内 IP 必须失败，且 nft 计数器按请求数递增** → 国外 ICMP/HTTPS 正常（不误伤）→ 国内 TCP/HTTPS 仍 `000`（原能力不回退）→ `cn_block=false` 时国内 ICMP 恢复（集合清空）→ 恢复 `cn_block=true` 后再次阻断 → 清理临时口令/虚拟设备并校验用户数据（token/绑定/节点/ACL/wrapper 数）与服务完好。
+脚本流程：检查规则/集合与用户数据快照 → netns 虚拟手机（MAC `02:aa:bb:cc:dd:0b`、IP `192.168.100.241`）→ 门户 CGI 绑定临时口令（真实节点）→ 等 PassWall2 就绪 → **ping 国内 IP 必须失败，且 nft 计数器按请求数递增** → 国外 ICMP/HTTPS 正常（不误伤）→ 国内 TCP/HTTPS 仍 `000`（原能力不回退）→ `cn_block=false` 时国内 ICMP 恢复（集合清空）→ 恢复 `cn_block=true` 后再次阻断 → 清理临时口令/虚拟设备并校验用户数据（token/绑定/节点/ACL/wrapper 数）与服务完好。
 
 手工验证（在已绑定设备上）：
 
@@ -558,7 +583,7 @@ nft list set inet fw4 pw2t_cn_nets | wc -c             # 集合应有数千条�
 
 #### 11.5.1 本机实测结果（2026-11-26 01:16~01:18）
 
-`tests/icmp_cn_test.sh` 在测试路由器 **192.168.1.2** 完整跑通：
+`tests/icmp_cn_test.sh` 在测试路由器 **192.168.0.2** 完整跑通：
 
 ```
 PASS=56  FAIL=0  WARN=0  RESULT=OK
@@ -592,7 +617,7 @@ PASS=56  FAIL=0  WARN=0  RESULT=OK
 4. **集合内存/性能**：约 5500 条区间（合并后），nft 内存占用为数百 KB 级；60s 循环在 x86_64 软路由上开销可忽略（无变更时不产生 nft 调用）。
 5. **fw4 重载窗口**：`fw4 restart` 后集合被清空，最长 60 秒由循环恢复（安装/升级脚本结束时会立即同步一次）。
 6. **白名单优先**：`pw2t_allow_macs`（管理页白名单）设备完全放行，包括国内 ICMP；这是白名单语义。
-7. **Cloudflare WAF**：`ipcheck.xiguanet.net` 前置 CF，脚本已带浏览器 UA；若未来被拦，自动回退 ipdeny 备用源。也可改用 ipcheck 源站直连地址 `http://203.0.113.10/cn.zone`（纯 HTTP、无 CF 拦截）：临时手动同步可 `PW2T_CN_PRIMARY=http://203.0.113.10/cn.zone sh /usr/share/pw2token/cnlist.sh sync`，长期则修改 `/etc/init.d/pw2token` 里 procd 实例 `cnlist` 的 command 加上该环境变量。
+7. **Cloudflare WAF**：`ipcheck.xiguanet.net` 前置 CF，脚本已带浏览器 UA；若未来被拦，自动回退 ipdeny 备用源。也可改用 ipcheck 源站直连地址 `http://23.95.141.242/cn.zone`（纯 HTTP、无 CF 拦截）：临时手动同步可 `PW2T_CN_PRIMARY=http://23.95.141.242/cn.zone sh /usr/share/pw2token/cnlist.sh sync`，长期则修改 `/etc/init.d/pw2token` 里 procd 实例 `cnlist` 的 command 加上该环境变量。
 8. **不要手工改集合/规则**：集合与规则由 include + cnlist 维护，`fw4 restart` 即重建；持久修改请改仓库文件后重新部署。
 
 ### 11.7 关闭 / 回滚
@@ -675,7 +700,7 @@ geoview -type geoip -action convert -format json -input /usr/share/v2ray/geoip.d
 | 时间（2026-11-26） | 变更 |
 |---|---|
 | 00:20 | 备份 `/etc/config/passwall2`、口令器 `state.json`（路径见 §7.1） |
-| 00:21 | 新增 `shunt_rules cn_block`；新增 3 个 wrapper（`pw2cn_NODEID/NODEID/NODEID`）；现有绑定 ACL 节点改为 wrapper；离线 `sing-box check` 全过 |
+| 00:21 | 新增 `shunt_rules cn_block`；新增 3 个 wrapper（`pw2cn_AZNCuqVZ/zgIQ9mVG/lSYVGWdi`）；现有绑定 ACL 节点改为 wrapper；离线 `sing-box check` 全过 |
 | 00:22 | 重启 PassWall2 验证：3 实例生成配置含 reject，核心/nft 正常 |
 | 00:23~00:25 | netns 虚拟手机 + 临时口令首次端到端验证（国内阻断/国外通过） |
 | 00:35 | 口令器 0.2.0 部署（`acl_apply` 自动映射 + `M.save` 原子写修复），开启 `settings.cn_block=true` |

@@ -25,7 +25,7 @@ pcall(function() license = require "pw2license" end)
 
 local M = {}
 
-M.VERSION = "0.6.4"
+M.VERSION = "0.6.5"
 
 -- 版本类型（由安装包写入 /usr/share/pw2token/EDITION）：
 --   licensed -> 需授权版（默认；缺文件也按此处理）
@@ -955,6 +955,18 @@ function M.acl_apply(st)
 		lines[#lines + 1] = "    uci set passwall2.cn_block.ip_list='geoip:cn'"
 		lines[#lines + 1] = "    uci set passwall2.cn_block.network='tcp,udp'"
 		lines[#lines + 1] = "  }"
+		-- Google 登录/Google 服务例外：必须排在国内黑洞规则之前。
+		-- 部分 Google 认证域名会被解析到国内缓存 IP（geoip:cn）或误命中 CN 域名规则，
+		-- 导致 TikTok/YouTube 的 Google 账号登录一直卡在“正在验证…”。
+		-- 这里对 geosite:google 先走 wrapper 的默认真实节点，再进入 cn_block 黑洞判断。
+		lines[#lines + 1] = "  uci -q get passwall2.pw2_google >/dev/null 2>&1 || {"
+		lines[#lines + 1] = "    uci set passwall2.pw2_google=shunt_rules"
+		lines[#lines + 1] = "    uci set passwall2.pw2_google.remarks='Google 登录/服务例外（优先于国内黑洞）'"
+		lines[#lines + 1] = "    uci set passwall2.pw2_google.group='cn_block'"
+		lines[#lines + 1] = "    uci set passwall2.pw2_google.domain_list='geosite:google'"
+		lines[#lines + 1] = "    uci set passwall2.pw2_google.network='tcp,udp'"
+		lines[#lines + 1] = "  }"
+		lines[#lines + 1] = "  uci reorder passwall2.pw2_google=0 2>/dev/null || true"
 		lines[#lines + 1] = "  w=\"pw2cn_$1\""
 		lines[#lines + 1] = "  uci -q get \"passwall2.$w\" >/dev/null 2>&1 || {"
 		lines[#lines + 1] = "    t=$(uci -q get \"passwall2.$1.type\")"
@@ -967,8 +979,10 @@ function M.acl_apply(st)
 		lines[#lines + 1] = "    uci set \"passwall2.$w.default_node=$1\""
 		lines[#lines + 1] = "    uci set \"passwall2.$w.shunt_group=cn_block\""
 		lines[#lines + 1] = "    uci set \"passwall2.$w.cn_block=_blackhole\""
+		lines[#lines + 1] = "    uci set \"passwall2.$w.pw2_google=_default\""
 		lines[#lines + 1] = "    [ -n \"$g\" ] && uci set \"passwall2.$w.group=$g\""
 		lines[#lines + 1] = "  }"
+		lines[#lines + 1] = "  uci set \"passwall2.$w.pw2_google=_default\""
 		lines[#lines + 1] = "}"
 		for _, node_id in ipairs(wrapper_ids) do
 			lines[#lines + 1] = "ensure_cnblock " .. shell_quote(node_id)

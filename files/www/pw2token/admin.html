@@ -241,6 +241,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);cursor:poi
         提示：未绑定设备只允许访问路由器（门户页 / DNS / DHCP），其余外网流量全部丢弃；绑定成功的设备会写入 PassWall2「访问控制」中对应的 MAC 规则并通过节点上网。
         若修改了路由器 LAN 网段，请重新保存设置以刷新规则。<br>
         开启「阻断国内域名/IP（黑洞）」后，绑定设备会改走 PassWall2 分流节点 wrapper（<code>pw2cn_&lt;节点id&gt;</code>：默认走原节点，命中 <code>geosite:cn</code> / <code>geoip:cn</code> 时黑洞丢弃），保存后 PassWall2 会重启（已绑定设备短暂断网 6~12 秒）；关闭后恢复直连原节点。<br>
+        开启时会自动为 Google 登录/Google 服务添加优先例外规则（<code>geosite:google</code> 先走真实节点），避免 Google 账号登录被国内黑洞误伤。<br>
         开启「阻断 WebRTC/STUN 泄漏（可选）」后，会丢弃局域网设备发往常见 STUN/TURN UDP 端口（3478-3480 / 5349 / 19302-19303）的流量，降低浏览器 WebRTC 暴露公网 IP 的风险；只覆盖这些 UDP 端口，不能防 mDNS/局域网候选，也不改变出口网络栈，可能影响视频通话/游戏语音，可随时关闭（默认关闭）。
       </div>
     </div>
@@ -301,6 +302,6 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);cursor:poi
 </div>
 
 <div class="msg" id="msg"></div>
-<script src="/pw2token/admin.js?v=0.6.4"></script>
+<script src="/pw2token/admin.js?v=0.6.5"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@
 > 手机连上 Wi-Fi 后自动弹出口令页；输入管理员为某个节点生成的口令后，这台手机才会被放行，并且**按口令对应的 PassWall2 节点**上网。
 > 没有口令的设备只能看到门户页，其他外网流量全部阻断。
 
-- 当前版本：`0.6.4`（口令器同版本 `0.6.4`；提供**需授权版 `licensed`** 与**免授权版 `free`** 两个安装包）
+- 当前版本：`0.6.5`（口令器同版本 `0.6.5`；提供**需授权版 `licensed`** 与**免授权版 `free`** 两个安装包）
 - 适用系统：**iStoreOS 25.12.x / OpenWrt 25.12+（apk 包管理）、x86_64**
 - 依赖：`firewall4`（nftables）、LuCI、PassWall2、`openssl-util`（授权校验）
 - 纯 Lua / Shell / 浏览器 JS 实现，**无编译产物**；授权离线校验、不联网
@@ -16,13 +16,13 @@
 
 | 安装包 | 是否需授权 | 管理页授权页 | 说明 |
 | --- | --- | --- | --- |
-| `passwall2-token-0.6.4-licensed-x86_64.run` | 需授权码 | 有 | 一机一码，导入 SG1 授权码后使用 |
-| `passwall2-token-0.6.4-free-x86_64.run` | **无需授权** | 隐藏 | 免授权版（非授权版），安装即用 |
+| `passwall2-token-0.6.5-licensed-x86_64.run` | 需授权码 | 有 | 一机一码，导入 SG1 授权码后使用 |
+| `passwall2-token-0.6.5-free-x86_64.run` | **无需授权** | 隐藏 | 免授权版（非授权版），安装即用 |
 
 两包功能一致；免费版不包含授权码/私钥/生成器，只是跳过授权门禁。构建命令：
 
 ```sh
-python tools/build_release.py --version 0.6.4
+python tools/build_release.py --version 0.6.5
 ```
 
 脚本会自动同步插件/前端版本、生成两份、保留本地旧版本（默认拒绝覆盖同版本，`--force` 才覆盖）。
@@ -99,7 +99,7 @@ python tools/build_release.py --version 0.6.4
 ### 方式一（推荐）：iStore「手动安装 → 离线安装」
 
 1. 到本仓库的 [Releases](https://github.com/weilaikeqi886/passwall2-/releases) 下载
-   `passwall2-token-0.6.4-licensed-x86_64.run` 或 `passwall2-token-0.6.4-free-x86_64.run`（约 42.7 MB，已内置 PassWall2 本体、中文包、xray/sing-box 核心与依赖）；
+   `passwall2-token-0.6.5-licensed-x86_64.run` 或 `passwall2-token-0.6.5-free-x86_64.run`（约 42.7 MB，已内置 PassWall2 本体、中文包、xray/sing-box 核心与依赖）；
 2. 打开 LuCI → **iStore → 手动安装 → 离线安装**，选择该 `.run` 文件上传安装；
 3. 等待提示成功（约 10~30 秒，期间网络可能短暂中断 2~5 秒）。
 
@@ -217,6 +217,10 @@ sh /usr/share/pw2token/uninstall.sh --purge --purge-passwall
 
 ## 版本
 
+- `0.6.5`（国内阻断兼容修复）：
+  - 修复开启国内阻断后 TikTok/YouTube 使用 Google 账号登录一直卡在“正在验证…”：自动创建 `pw2_google` 分流规则（`geosite:google`）并排在 `cn_block` 黑洞之前，优先走真实节点/远程 DNS；
+  - 原有国内域名/IP 阻断继续生效，无需关闭整个开关；
+  - 双版本（licensed/free）同步构建。
 - `0.6.4`（双版本统一）：
   - 插件/安装包版本号统一为 `0.6.4`，不再出现口令器 0.5.x / 安装包 0.6.x 两套版本；
   - 每次发布同时构建 `-licensed`（需授权版）和 `-free`（免授权版/非授权版）两份；
