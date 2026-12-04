@@ -683,8 +683,43 @@ def build_http(port):
     return ThreadingHTTPServer(("0.0.0.0", port), Handler)
 
 
+class TLSThreadingHTTPServer(ThreadingHTTPServer):
+    """HTTPS server that performs the TLS handshake in the worker thread.
+
+    Wrapping the *listening* socket (as the previous code did) makes accept()
+    perform the TLS handshake in the single accept thread.  One client that
+    connects and never sends a ClientHello is then enough to stall the whole
+    HTTPS listener: the accept queue fills up and Cloudflare reports 522,
+    while HTTP on :80 keeps working.  Keeping the listening socket plain TCP
+    and doing the handshake per worker with a timeout avoids that head-of-line
+    blocking.
+    """
+
+    def __init__(self, addr, handler, ssl_ctx):
+        self.ssl_ctx = ssl_ctx
+        super().__init__(addr, handler)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(10)
+            tls_request = self.ssl_ctx.wrap_socket(request, server_side=True)
+            tls_request.settimeout(20)
+        except Exception:
+            try:
+                request.close()
+            except Exception:
+                pass
+            return
+        try:
+            super().process_request_thread(tls_request, client_address)
+        finally:
+            try:
+                tls_request.close()
+            except Exception:
+                pass
+
+
 def build_https(port):
-    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(TLS_CERT, TLS_KEY)
@@ -692,8 +727,7 @@ def build_https(port):
         ctx.set_alpn_protocols(["http/1.1"])
     except NotImplementedError:
         pass
-    server.socket = ctx.wrap_socket(server.socket, server_side=True)
-    return server
+    return TLSThreadingHTTPServer(("0.0.0.0", port), Handler, ctx)
 
 
 def main():
