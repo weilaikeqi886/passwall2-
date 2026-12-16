@@ -62,6 +62,26 @@ M.DEVICE_PREFIX = "SoftGate|"
 -- 进程内缓存（{device=..., openssl=...}）：同一个 API/CLI 进程里重复调用不再重复算
 M._cache = {}
 
+local _tmp_seq = 0
+local function unique_tmp(base)
+	_tmp_seq = _tmp_seq + 1
+	local pid = 0
+	local ok, nx = pcall(require, "nixio")
+	if ok and nx and nx.getpid then
+		local ok2, p = pcall(nx.getpid)
+		if ok2 and p then pid = p end
+	end
+	if pid == 0 then
+		local f = io.open("/proc/self/stat", "r")
+		if f then
+			local l = f:read("*l") or ""
+			f:close()
+			pid = tonumber(l:match("^(%d+)")) or 0
+		end
+	end
+	return string.format("%s.%d.%d", tostring(base), pid, _tmp_seq)
+end
+
 -- ---------------- 基础工具 ----------------
 
 local function trim(s)
@@ -424,18 +444,19 @@ function M.machine_id()
 	return mid
 end
 
--- sha256 十六进制摘要：路由器 busybox 用 sha256sum，缺失时退回 openssl dgst
+-- sha256 十六进制摘要：路由器 busybox 用 sha256sum，缺失时退回 openssl dgst（按 PID 隔离临时文件防并发竞态）
 function M.sha256_hex(text)
-	if not write_file(M.DEV_RAW, tostring(text or "")) then
+	local raw_file = unique_tmp(M.DEV_RAW)
+	if not write_file(raw_file, tostring(text or "")) then
 		return nil, "tmp_write_failed"
 	end
-	local out = exec("sha256sum " .. shell_quote(M.DEV_RAW) .. " 2>/dev/null")
+	local out = exec("sha256sum " .. shell_quote(raw_file) .. " 2>/dev/null")
 	local hx = out:match("(%x%x%x%x%x%x%x%x+)")
 	if not hx then
-		out = exec("openssl dgst -sha256 " .. shell_quote(M.DEV_RAW) .. " 2>/dev/null")
+		out = exec("openssl dgst -sha256 " .. shell_quote(raw_file) .. " 2>/dev/null")
 		hx = out:match("=%s*(%x%x%x%x%x%x%x%x+)")
 	end
-	os.remove(M.DEV_RAW)
+	os.remove(raw_file)
 	if not hx or #hx < 24 then return nil, "sha256_failed" end
 	return hx:lower()
 end
@@ -508,18 +529,20 @@ function M.verify_cmd(pay_file, sig_file)
 		.. " -sigfile " .. shell_quote(sig_file) .. " 2>&1"
 end
 
--- 返回 true 或 false, 错误码
+-- 返回 true 或 false, 错误码（按 PID 隔离临时文件，避免高并发手机绑定与 daemon 巡检互相删临时文件导致误报未授权）
 function M.openssl_verify(payload, sig)
 	if not M.openssl_available() then return false, "openssl_missing" end
 	if not file_exists(M.PUB_FILE) then return false, "no_public_key" end
-	if not write_file_bin(M.PAY_TMP, payload) then return false, "tmp_write_failed" end
-	if not write_file_bin(M.SIG_TMP, sig) then
-		os.remove(M.PAY_TMP)
+	local pay_file = unique_tmp(M.PAY_TMP)
+	local sig_file = unique_tmp(M.SIG_TMP)
+	if not write_file_bin(pay_file, payload) then return false, "tmp_write_failed" end
+	if not write_file_bin(sig_file, sig) then
+		os.remove(pay_file)
 		return false, "tmp_write_failed"
 	end
-	local out = exec(M.verify_cmd(M.PAY_TMP, M.SIG_TMP))
-	os.remove(M.PAY_TMP)
-	os.remove(M.SIG_TMP)
+	local out = exec(M.verify_cmd(pay_file, sig_file))
+	os.remove(pay_file)
+	os.remove(sig_file)
 	if out:find("Signature Verified", 1, true) or out:find("Verified OK", 1, true) then
 		return true
 	end

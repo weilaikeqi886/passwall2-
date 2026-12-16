@@ -1,0 +1,1926 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PW2 口令器 V3（授权版）· 全真插件网页互动演示</title>
+<style>
+:root{
+  --bg:#f3f6fb; --card:#ffffff; --line:#e2e8f2; --text:#1a2438; --sub:#64748b;
+  --brand:#2563eb; --brand-hover:#1d4ed8; --ok:#16a34a; --ok-bg:#dcfce7;
+  --warn:#d97706; --warn-bg:#fef3c7; --err:#dc2626; --err-bg:#fee2e2;
+  --mono:ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#0f172a;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,Roboto,sans-serif;font-size:13.5px;line-height:1.5}
+
+/* ==================== 顶部演示总控栏 ==================== */
+.tour-top{
+  position:sticky;top:0;z-index:8000;
+  background:linear-gradient(90deg,#0b1220,#16233f);
+  color:#e8eefc;border-bottom:1px solid #2b3c60;
+  padding:9px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;
+}
+.tour-brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px}
+.tour-dot{width:24px;height:24px;border-radius:7px;background:linear-gradient(135deg,#3d7eff,#8f6bff);display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:13px}
+.tour-tag{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(46,204,113,.16);border:1px solid rgba(46,204,113,.4);color:#8bf3b5;font-weight:600}
+.tour-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.tbtn{
+  border:1px solid #33476f;background:#1b2947;color:#dbe7ff;border-radius:999px;
+  padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;
+}
+.tbtn:hover{border-color:#6aa4ff;color:#fff}
+.tbtn.active{background:#2563eb;border-color:#3b82f6;color:#fff}
+.tbtn.voice-on{background:rgba(46,204,113,.2);border-color:#2ecc71;color:#9bf5be}
+.tbtn.warn{background:rgba(255,176,32,.14);border-color:rgba(255,176,32,.45);color:#ffd27d}
+
+/* ==================== 左右双屏同框舞台 ==================== */
+.demo-stage{
+  display:grid;grid-template-columns:minmax(0,1fr) 410px;min-height:calc(100vh - 49px);
+  align-items:stretch;
+}
+.demo-stage.mode-admin{grid-template-columns:1fr}
+.demo-stage.mode-admin .demo-phone-pane{display:none}
+.demo-stage.mode-phone{grid-template-columns:1fr}
+.demo-stage.mode-phone .demo-admin-pane{display:none}
+@media(max-width:1120px){
+  .demo-stage{grid-template-columns:1fr}
+  .demo-phone-pane{border-left:0!important;border-top:1px solid #263759}
+}
+
+/* 左侧：1:1 真实后台样式作用域 */
+.demo-admin-pane{
+  background:var(--bg);color:var(--text);min-width:0;overflow-x:hidden;
+}
+.demo-admin-pane .wrap{max-width:1280px;margin:0 auto;padding:16px 18px 80px}
+.demo-admin-pane .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.demo-admin-pane .title{display:flex;align-items:center;gap:10px}
+.demo-admin-pane .title h1{margin:0;font-size:20px;font-weight:700}
+.demo-admin-pane .title .ver{background:#1e293b;color:#fff;font-size:11px;padding:2px 8px;border-radius:999px;font-family:var(--mono)}
+.demo-admin-pane .head-actions{display:flex;flex-wrap:wrap;gap:8px}
+.demo-admin-pane .badges{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:14px}
+.demo-admin-pane .badge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;background:#fff;border:1px solid var(--line);font-size:12px;color:#334155}
+.demo-admin-pane .badge.ok{background:var(--ok-bg);border-color:#bbf7d0;color:#166534}
+.demo-admin-pane .badge.warn{background:var(--warn-bg);border-color:#fde68a;color:#92400e}
+.demo-admin-pane .badge.err{background:var(--err-bg);border-color:#fecaca;color:#991b1b}
+.demo-admin-pane .alert{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:13px;border:1px solid}
+.demo-admin-pane .alert.err{background:var(--err-bg);border-color:#fecaca;color:#991b1b}
+.demo-admin-pane .alert.warn{background:var(--warn-bg);border-color:#fde68a;color:#92400e}
+.demo-admin-pane .alert.info{background:#eff6ff;border-color:#bfdbfe;color:#1e40af}
+.demo-admin-pane .tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.demo-admin-pane .tab{padding:9px 16px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;background:transparent;color:var(--sub);font-weight:600;cursor:pointer;font-size:13.5px}
+.demo-admin-pane .tab.active{background:#fff;color:var(--brand);border-color:var(--line);margin-bottom:-1px;padding-bottom:10px}
+.demo-admin-pane .tabpane{display:none}
+.demo-admin-pane .tabpane.active{display:block}
+.demo-admin-pane .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+.demo-admin-pane .card h2{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.demo-admin-pane .card h3{margin:0 0 10px;font-size:14px;font-weight:600;color:#334155}
+.demo-admin-pane .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.demo-admin-pane .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.demo-admin-pane .field{display:flex;flex-direction:column;gap:4px;min-width:130px}
+.demo-admin-pane .field label{font-size:12px;color:var(--sub);font-weight:500}
+.demo-admin-pane input[type=text],.demo-admin-pane input[type=number],.demo-admin-pane input[type=url],.demo-admin-pane select,.demo-admin-pane textarea{
+  border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;font-size:13px;background:#fff;color:var(--text);font-family:inherit;outline:none
+}
+.demo-admin-pane input:focus,.demo-admin-pane select:focus,.demo-admin-pane textarea:focus{border-color:var(--brand);box-shadow:0 0 0 2px rgba(37,99,235,.12)}
+.demo-admin-pane textarea{width:100%;min-height:86px;font-family:var(--mono);font-size:12px;resize:vertical}
+.demo-admin-pane .btn{padding:7px 13px;border-radius:8px;border:1px solid var(--brand);background:var(--brand);color:#fff;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.demo-admin-pane .btn:hover{background:var(--brand-hover)}
+.demo-admin-pane .btn:disabled{opacity:.45;cursor:not-allowed}
+.demo-admin-pane .btn.sec{background:#fff;color:#334155;border-color:#cbd5e1}
+.demo-admin-pane .btn.sec:hover{background:#f8fafc}
+.demo-admin-pane .btn.danger{background:#fff;color:var(--err);border-color:#fca5a5}
+.demo-admin-pane .btn.danger:hover{background:var(--err-bg)}
+.demo-admin-pane .btn.sm{padding:4px 9px;font-size:12px;border-radius:6px}
+.demo-admin-pane .tbl-wrap{overflow-x:auto}
+.demo-admin-pane table{width:100%;border-collapse:collapse;font-size:12.5px}
+.demo-admin-pane th,.demo-admin-pane td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.demo-admin-pane th{background:#f8fafc;color:#475569;font-weight:600;font-size:12px;white-space:nowrap}
+.demo-admin-pane tr:hover td{background:#fafcff}
+.demo-admin-pane .mono{font-family:var(--mono);font-size:12px}
+.demo-admin-pane .pill{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11.5px;font-weight:600}
+.demo-admin-pane .pill.ok{background:var(--ok-bg);color:#166534}
+.demo-admin-pane .pill.warn{background:var(--warn-bg);color:#92400e}
+.demo-admin-pane .pill.err{background:var(--err-bg);color:#991b1b}
+.demo-admin-pane .pill.info{background:#e0e7ff;color:#3730a3}
+.demo-admin-pane .pill.gray{background:#f1f5f9;color:#475569}
+.demo-admin-pane .sub{color:var(--sub);font-size:12px}
+.demo-admin-pane .toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.demo-admin-pane .toolbar-left,.demo-admin-pane .toolbar-right{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.demo-admin-pane .check-item{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);margin-bottom:7px}
+.demo-admin-pane .check-item.ok{border-color:#bbf7d0;background:#f0fdf4}
+.demo-admin-pane .check-item.warn{border-color:#fde68a;background:#fffbeb}
+.demo-admin-pane .check-item.err{border-color:#fecaca;background:#fef2f2}
+.demo-admin-pane .kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:13px;margin-bottom:12px}
+.demo-admin-pane .kv .k{color:var(--sub)}
+.demo-admin-pane .switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fafcff}
+.demo-admin-pane .switch-row .info b{display:block;font-size:13px}
+.demo-admin-pane .switch-row .info span{font-size:12px;color:var(--sub)}
+.demo-admin-pane .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px}
+.demo-admin-pane .stat-box{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.demo-admin-pane .stat-box .lbl{font-size:11.5px;color:var(--sub)}
+.demo-admin-pane .stat-box .val{font-size:16px;font-weight:700;margin-top:2px;font-family:var(--mono)}
+
+/* 后台弹窗与 Toast */
+.msg{position:fixed;top:62px;right:18px;z-index:9999;padding:10px 16px;border-radius:10px;background:#1e293b;color:#fff;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.22);opacity:0;pointer-events:none;transform:translateY(-8px);transition:.2s}
+.msg.show{opacity:1;transform:translateY(0)}
+.msg.ok{background:#15803d}
+.msg.err{background:#b91c1c}
+.modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:9000}
+.modal-mask.show{display:flex}
+.modal{background:#fff;color:var(--text);border-radius:14px;width:100%;max-width:640px;max-height:88vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.28)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.modal-head h3{margin:0;font-size:16px}
+.modal .kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:13px;margin-bottom:12px}
+.modal .kv .k{color:var(--sub)}
+.modal .check-item{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);margin-bottom:7px}
+.modal .check-item.ok{border-color:#bbf7d0;background:#f0fdf4}
+.modal .check-item.warn{border-color:#fde68a;background:#fffbeb}
+.modal .check-item.err{border-color:#fecaca;background:#fef2f2}
+.modal .alert.info{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:10px 12px;border-radius:8px}
+.modal .alert.err{background:#fee2e2;border:1px solid #fecaca;color:#991b1b;padding:10px 12px;border-radius:8px}
+.modal .pill{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11.5px;font-weight:600}
+.modal .pill.ok{background:var(--ok-bg);color:#166534}
+.modal .pill.warn{background:var(--warn-bg);color:#92400e}
+.modal .pill.err{background:var(--err-bg);color:#991b1b}
+.modal .sub{color:var(--sub);font-size:12px}
+.modal .mono{font-family:var(--mono);font-size:12px}
+.modal .btn{padding:6px 12px;border-radius:8px;border:1px solid var(--brand);background:var(--brand);color:#fff;font-size:12.5px;font-weight:600;cursor:pointer}
+.modal .btn.sec{background:#fff;color:#334155;border-color:#cbd5e1}
+.modal .btn.sm{padding:4px 9px;font-size:12px;border-radius:6px}
+
+/* ==================== 右侧：1:1 真实手机门户沙盒 ==================== */
+.demo-phone-pane{
+  background:radial-gradient(600px 420px at 50% 0%, #192648 0%, #0b1120 75%);
+  border-left:1px solid #263759;padding:16px 16px 84px;
+  display:flex;flex-direction:column;align-items:center;
+}
+.phone-sim-head{
+  width:100%;max-width:372px;color:#b8c9eb;font-size:12px;margin-bottom:10px;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;
+}
+.phone-sim-tools{display:flex;flex-wrap:wrap;gap:5px;width:100%;max-width:372px;margin-bottom:10px}
+.pchip{
+  background:#15203b;border:1px solid #2b3e66;color:#b6cbf7;border-radius:999px;
+  padding:3px 9px;font-size:11.5px;cursor:pointer;
+}
+.pchip:hover{border-color:#6aa4ff;color:#fff}
+
+/* 手机真实外壳 + 真实 index.html 页面样式 */
+.phone-shell{
+  width:100%;max-width:372px;background:#080d19;border:2px solid #2d3e64;border-radius:30px;
+  padding:10px;box-shadow:0 24px 60px rgba(0,0,0,.55);
+}
+.phone-browser-bar{
+  background:#111a30;border:1px solid #263759;border-radius:16px 16px 8px 8px;
+  padding:7px 10px;display:flex;align-items:center;gap:6px;margin-bottom:8px;
+}
+.phone-url-input{
+  flex:1;min-width:0;background:#0a101f;border:1px solid #2a3a5c;border-radius:999px;
+  color:#d9e5ff;padding:4px 10px;font-size:12px;font-family:var(--mono);outline:none;
+}
+.phone-go-btn{
+  background:#2563eb;color:#fff;border:0;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;cursor:pointer;
+}
+.phone-viewport{
+  background:radial-gradient(900px 480px at 50% -10%, #1b2b52 0%, #0b1220 65%);
+  color:#e8eefc;border:1px solid #263759;border-radius:18px;padding:16px 14px 16px;
+  min-height:560px;max-height:74vh;overflow-y:auto;
+}
+.phone-viewport .brand{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px 2px;color:#93a4c8;font-size:12.5px}
+.phone-viewport .brand-l{display:flex;align-items:center;gap:8px}
+.phone-viewport .brand .dot{width:23px;height:23px;border-radius:8px;background:linear-gradient(135deg,#3d7eff,#8f6bff);display:flex;align-items:center;justify-content:center;font-size:13px;color:#fff;font-weight:700}
+.phone-viewport .short-tag{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(61,126,255,.15);border:1px solid rgba(61,126,255,.32);color:#9ec0ff}
+.phone-viewport .card{background:linear-gradient(180deg,#141c2f 0%,#101727 100%);border:1px solid #2a3a5c;border-radius:18px;padding:20px 16px 16px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
+.phone-viewport h1{font-size:18px;margin:0 0 7px}
+.phone-viewport .desc{color:#93a4c8;font-size:13px;line-height:1.55;margin:0 0 14px}
+.phone-viewport label{display:block;font-size:12.5px;color:#93a4c8;margin:0 0 6px}
+.phone-viewport .token-input{width:100%;height:50px;border-radius:13px;border:1px solid #2a3a5c;background:#1b2540;color:#e8eefc;font-size:22px;letter-spacing:7px;text-align:center;outline:none;font-weight:600}
+.phone-viewport .token-input.sm{height:42px;font-size:18px;letter-spacing:4px}
+.phone-viewport .token-input:focus{border-color:#3d7eff;box-shadow:0 0 0 3px rgba(61,126,255,.18)}
+.phone-viewport .btn{width:100%;height:44px;border-radius:13px;border:0;margin-top:10px;background:linear-gradient(135deg,#3d7eff,#5f8dff);color:#fff;font-size:14.5px;font-weight:600;cursor:pointer}
+.phone-viewport .btn.sec{background:rgba(61,126,255,.14);border:1px solid rgba(61,126,255,.4);color:#bdd4ff}
+.phone-viewport .btn.danger{background:rgba(255,92,108,.12);border:1px solid rgba(255,92,108,.42);color:#ff9ba5}
+.phone-viewport .btn.sm{height:38px;font-size:13px;border-radius:10px;margin-top:0}
+.phone-viewport .btn[disabled]{opacity:.55;cursor:not-allowed}
+.phone-viewport .btn-row{display:flex;gap:8px;margin:0 0 10px}
+.phone-viewport .btn-row .btn{flex:1;margin-top:0}
+.phone-viewport .sub-panel{margin:0 0 10px;padding:11px 12px;border-radius:13px;border:1px solid #2a3a5c;background:rgba(27,37,64,.7)}
+.phone-viewport .sub-panel .sub-title{font-size:12px;color:#bdd4ff;margin-bottom:7px;font-weight:600}
+.phone-viewport .sub-panel .sub-row{display:flex;gap:8px;margin-top:8px}
+.phone-viewport .sub-panel .sub-row .btn{flex:1;height:36px;font-size:13px;margin-top:0}
+.phone-viewport .pmsg{min-height:18px;margin-top:9px;font-size:12.5px;line-height:1.45;color:#ff5c6c;text-align:center}
+.phone-viewport .pmsg.ok{color:#2ecc71}
+.phone-viewport .dev{display:flex;justify-content:space-between;gap:8px;margin-top:12px;padding-top:10px;border-top:1px dashed #2a3a5c;font-size:11.5px;color:#93a4c8}
+.phone-viewport .dev code{color:#c7d6f7;font-family:var(--mono)}
+.phone-viewport .state-icon{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:23px;margin:0 auto 10px}
+.phone-viewport .state-icon.ok{background:rgba(46,204,113,.14);color:#2ecc71;border:1px solid rgba(46,204,113,.35)}
+.phone-viewport .state-icon.wait{background:rgba(255,176,32,.12);color:#ffb020;border:1px solid rgba(255,176,32,.3)}
+.phone-viewport .center{text-align:center}
+.phone-viewport .node-pill{display:inline-block;background:rgba(61,126,255,.14);border:1px solid rgba(61,126,255,.35);color:#bdd4ff;border-radius:999px;padding:5px 12px;font-size:12.5px;margin:2px 0 10px;max-width:100%;word-break:break-all}
+.phone-viewport .detail{margin:0 0 10px;border:1px solid #2a3a5c;border-radius:13px;background:rgba(27,37,64,.55);padding:2px 12px}
+.phone-viewport .detail .row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed rgba(42,58,92,.75);font-size:12.5px}
+.phone-viewport .detail .row:last-child{border-bottom:0}
+.phone-viewport .detail .k{color:#93a4c8;flex:0 0 auto}
+.phone-viewport .detail .v{color:#dbe6ff;text-align:right;font-weight:500;word-break:break-all}
+.phone-viewport .ip-box{margin:0 0 10px;border:1px solid #2a3a5c;border-radius:13px;background:linear-gradient(180deg,rgba(61,126,255,.12),rgba(27,37,64,.6));padding:10px 12px}
+.phone-viewport .ip-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.phone-viewport .ip-label{font-size:11.5px;color:#93a4c8}
+.phone-viewport .mini{background:transparent;border:1px solid #2a3a5c;color:#6aa4ff;font-size:11.5px;border-radius:999px;padding:2px 9px;cursor:pointer}
+.phone-viewport .ip-value{font-family:var(--mono);font-size:19px;font-weight:700;color:#2ecc71}
+.phone-viewport .ip-value.detecting{font-family:inherit;font-size:13px;color:#93a4c8;font-weight:500}
+.phone-viewport .ip-meta{font-size:11.5px;color:#93a4c8;margin-top:3px;line-height:1.45}
+.phone-viewport .warn-box{margin:0 0 10px;padding:8px 10px;border-radius:11px;border:1px solid rgba(255,176,32,.4);background:rgba(255,176,32,.1);color:#ffd27d;font-size:12px;line-height:1.5}
+.phone-viewport .ok-box{margin:0 0 10px;padding:8px 10px;border-radius:11px;border:1px solid rgba(46,204,113,.4);background:rgba(46,204,113,.12);color:#9bf5be;font-size:12px;line-height:1.5}
+.phone-viewport .tip-box{margin:0 0 10px;padding:9px 10px;border-radius:11px;border:1px solid rgba(61,126,255,.3);background:rgba(61,126,255,.08);color:#c3d7ff;font-size:11.5px;line-height:1.55}
+.phone-viewport .footer{text-align:center;color:#5c6d92;font-size:11px;margin-top:12px;line-height:1.55}
+.hide{display:none!important}
+
+/* ==================== 聚光灯高亮 + 底部浮动引导气泡 ==================== */
+@keyframes tourPulse{
+  0%{box-shadow:0 0 0 3px rgba(37,99,235,.95),0 0 0 6px rgba(37,99,235,.35)}
+  50%{box-shadow:0 0 0 4px rgba(16,185,129,.95),0 0 0 11px rgba(16,185,129,.25)}
+  100%{box-shadow:0 0 0 3px rgba(37,99,235,.95),0 0 0 6px rgba(37,99,235,.35)}
+}
+.tour-spot{
+  position:relative!important;z-index:20!important;
+  animation:tourPulse 1.6s infinite;border-radius:10px;
+}
+.tour-dock{
+  position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:8500;
+  width:min(760px,calc(100vw - 24px));
+  background:rgba(13,20,38,.96);backdrop-filter:blur(12px);
+  color:#e8eefc;border:1px solid #3b82f6;border-radius:16px;padding:12px 16px;
+  box-shadow:0 20px 50px rgba(0,0,0,.5);
+  display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+}
+.tour-dock-body{flex:1;min-width:240px}
+.tour-dock-step{font-size:11.5px;color:#7fb0ff;font-weight:700;margin-bottom:2px}
+.tour-dock-title{font-size:14.5px;font-weight:700;color:#fff;margin-bottom:2px}
+.tour-dock-desc{font-size:12.5px;color:#b8c8e8;line-height:1.45}
+.tour-dock-btns{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+
+<!-- ==================== 顶部演示总控栏 ==================== -->
+<div class="tour-top">
+  <div class="tour-brand">
+    <span class="tour-dot">◈</span>
+    <span>PW2 口令器 V3 · 授权版全真互动演示</span>
+    <span class="tour-tag">1:1 真实界面 · 前后端实时联动沙盒</span>
+  </div>
+  <div class="tour-actions">
+    <button class="tbtn active" id="view-split">左右分屏联动</button>
+    <button class="tbtn" id="view-admin">仅看管理后台</button>
+    <button class="tbtn" id="view-phone">仅看手机门户</button>
+    <button class="tbtn" id="btn-voice-toggle">🔊 随步语音：关</button>
+    <button class="tbtn" id="btn-tour-toggle">🧭 新手引导：开启中</button>
+    <button class="tbtn warn" id="btn-reset-demo">↺ 重置演示数据</button>
+  </div>
+</div>
+
+<!-- ==================== 主双屏舞台 ==================== -->
+<div class="demo-stage" id="demo-stage">
+
+  <!-- 左侧：1:1 真实后台管理界面 (admin.html) -->
+  <div class="demo-admin-pane">
+    <div class="wrap">
+      <div class="head">
+        <div class="title">
+          <h1>口令器 V3</h1>
+          <span class="ver" id="ver-pill">v3.0.0 · 授权版 · 蓝绿零中断</span>
+        </div>
+        <div class="head-actions">
+          <button class="btn sec" id="btn-refresh">刷新</button>
+          <button class="btn sec" id="btn-bluegreen">蓝绿热切重载</button>
+          <button class="btn sec" id="btn-repair">修复规则</button>
+          <button class="btn sec" id="btn-focus-phone">查看右侧手机端 →</button>
+        </div>
+      </div>
+
+      <div id="license-banner" class="alert err" style="display:none"></div>
+      <div id="cap-warnings" style="display:none"></div>
+      <div class="badges" id="badges"></div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="bound">绑定设备</button>
+        <button class="tab" data-tab="tokens">口令管理</button>
+        <button class="tab" data-tab="nodes">节点与链式代理</button>
+        <button class="tab" data-tab="settings">TikTok 防封与设置</button>
+        <button class="tab" data-tab="license">授权</button>
+      </div>
+
+      <!-- 1. 绑定设备 -->
+      <div class="tabpane active" id="pane-bound">
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="bound-search" placeholder="搜索设备名 / MAC / IP / 节点 / 出口IP..." style="width:240px">
+              <select id="bound-filter">
+                <option value="all">全部设备</option>
+                <option value="random_mac">仅看随机 MAC</option>
+                <option value="drifted">仅看出口 IP 漂移</option>
+                <option value="shared_ip">仅看同出口 IP 复用</option>
+                <option value="unhealthy">仅看节点异常</option>
+              </select>
+              <span class="sub" id="bind-sel-count">已选 <b>0</b></span>
+            </div>
+            <div class="toolbar-right">
+              <button class="btn danger sm" id="btn-batch-unbind" disabled>批量解绑（0 重载）</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:32px"><input type="checkbox" id="bind-check-all"></th>
+                  <th>设备名 / MAC / IP</th>
+                  <th>口令</th>
+                  <th>绑定节点（链式）</th>
+                  <th>出口 IP / 地区</th>
+                  <th>状态 / 风险</th>
+                  <th>绑定时间 / 有效期</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="bound-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 口令管理 -->
+      <div class="tabpane" id="pane-tokens">
+        <div class="card">
+          <h2>批量生成口令（生成即预热节点，手机绑定 10ms 零重载生效）</h2>
+          <div class="row">
+            <div class="field" style="min-width:180px">
+              <label>筛选节点</label>
+              <input type="text" id="gen-node-search" placeholder="按名称/分组过滤节点...">
+            </div>
+            <div class="field" style="width:110px">
+              <label>每节点口令数</label>
+              <input type="number" id="gen-count" value="1" min="1" max="500">
+            </div>
+            <div class="field" style="width:130px">
+              <label>有效期(分钟,0=永久)</label>
+              <input type="number" id="gen-validity" value="0" min="0">
+            </div>
+            <div class="field" style="align-self:flex-end">
+              <button class="btn" id="btn-gen-tokens">为选中节点生成口令</button>
+            </div>
+            <span class="sub" id="gen-sel-count" style="align-self:flex-end;margin-bottom:6px">已选 <b>0</b></span>
+          </div>
+          <div class="tbl-wrap" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:32px"><input type="checkbox" id="gen-check-all"></th>
+                  <th>节点名</th>
+                  <th>分组</th>
+                  <th>协议 / 链式</th>
+                  <th>并发（已绑/上限）</th>
+                  <th>最近出口 IP</th>
+                </tr>
+              </thead>
+              <tbody id="gen-node-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="token-search" placeholder="搜索口令 / 节点 / MAC / 设备名..." style="width:220px">
+              <select id="token-filter">
+                <option value="all">全部口令</option>
+                <option value="unused">仅未绑定</option>
+                <option value="bound">仅已绑定</option>
+              </select>
+              <span class="sub" id="token-sel-count">已选 <b>0</b></span>
+            </div>
+            <div class="toolbar-right">
+              <button class="btn sec sm" id="btn-copy-unused">复制选中/全部未绑定口令</button>
+              <button class="btn sec sm" id="btn-token-unbind" disabled>批量解绑</button>
+              <button class="btn danger sm" id="btn-token-delete" disabled>批量删除</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:32px"><input type="checkbox" id="token-check-all"></th>
+                  <th>口令</th>
+                  <th>目标节点</th>
+                  <th>状态</th>
+                  <th>绑定设备</th>
+                  <th>有效期</th>
+                  <th>创建时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="token-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 节点与链式代理 -->
+      <div class="tabpane" id="pane-nodes">
+        <div class="grid2">
+          <div class="card">
+            <h2>批量导入落地 / 自建节点（一键链式组装）</h2>
+            <p class="sub" style="margin:0 0 8px">支持：<code>ip:port:user:pass#备注</code>、<code>socks5://</code>、<code>hysteria2://</code>、<code>vless://</code> 或 Clash YAML。</p>
+            <textarea id="bulk-node-text">104.22.88.19:1080:tkuser01:tkpass01#美国原生静态-03
+185.220.44.91:1080:tkuser02:tkpass02#英国住宅落地-04</textarea>
+            <div class="row" style="margin-top:8px">
+              <div class="field" style="flex:1">
+                <label>分组名称</label>
+                <input type="text" id="bulk-group" value="静态住宅落地">
+              </div>
+              <div class="field" style="flex:1">
+                <label>绑定前置中转（链式代理）</label>
+                <select id="bulk-detour"></select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="field" style="width:125px">
+                <label>单节点上限(0=不限)</label>
+                <input type="number" id="bulk-max-dev" value="2" min="0">
+              </div>
+              <div class="field" style="width:145px">
+                <label>UDP / QUIC 策略</label>
+                <select id="bulk-udp-mode">
+                  <option value="auto">默认正常代理</option>
+                  <option value="quic_downgrade">纯TCP住宅(QUIC降级)</option>
+                </select>
+              </div>
+              <div class="field" style="width:130px">
+                <label>同时生成口令/节点</label>
+                <input type="number" id="bulk-gen-cnt" value="1" min="0" max="50">
+              </div>
+              <div class="field" style="align-self:flex-end">
+                <button class="btn" id="btn-bulk-import">批量导入并热加载</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>机场订阅管理（Clash YAML / Base64 链接）</h2>
+            <div class="row">
+              <div class="field" style="width:120px">
+                <label>订阅名称</label>
+                <input type="text" id="sub-name" placeholder="如：主力中转">
+              </div>
+              <div class="field" style="flex:1">
+                <label>订阅 URL</label>
+                <input type="url" id="sub-url" placeholder="https://...">
+              </div>
+              <div class="field" style="align-self:flex-end">
+                <button class="btn" id="btn-sub-add">添加订阅</button>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>名称</th><th>节点数</th><th>上次更新</th><th>操作</th></tr></thead>
+                <tbody id="sub-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="node-search" placeholder="搜索节点名 / 服务器 / 出口IP..." style="width:200px">
+              <select id="node-group-filter"><option value="">全部分组</option></select>
+              <span class="sub" id="node-sel-count">已选 <b>0</b></span>
+            </div>
+            <div class="toolbar-right">
+              <select id="batch-chain-detour" style="max-width:170px"><option value="">批量设中转：无</option></select>
+              <input type="number" id="batch-chain-max" placeholder="设备上限" style="width:100px" min="0">
+              <select id="batch-chain-udp">
+                <option value="">UDP策略</option>
+                <option value="auto">正常代理</option>
+                <option value="quic_downgrade">QUIC降级</option>
+              </select>
+              <button class="btn sec sm" id="btn-batch-chain" disabled>批量应用链式/上限</button>
+              <button class="btn danger sm" id="btn-node-delete" disabled>批量删除</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:32px"><input type="checkbox" id="node-check-all"></th>
+                  <th>节点名 / 分组</th>
+                  <th>协议 / 服务器</th>
+                  <th>前置中转（链式）</th>
+                  <th>设备（已绑/上限）</th>
+                  <th>落地 IP / 地区 / 延迟</th>
+                  <th>UDP</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="node-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. TikTok 防封与设置 -->
+      <div class="tabpane" id="pane-settings">
+        <div class="stat-grid" id="runtime-stats"></div>
+        <div class="grid2">
+          <div class="card">
+            <h2>TikTok 防泄漏 / 防封策略开关</h2>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <div class="switch-row">
+                <div class="info"><b>强制门户开关（未绑定设备拦截）</b><span>开启前请先把管理电脑 MAC 加入白名单</span></div>
+                <select id="set-enabled"><option value="0">关闭</option><option value="1">开启</option></select>
+              </div>
+              <div class="switch-row">
+                <div class="info"><b>阻断国内域名 / IP / ICMP（黑洞）</b><span>阻止绑定手机访问国内服务器，避免国内痕迹混入海外出口</span></div>
+                <select id="set-cn-block"><option value="0">关闭</option><option value="1">开启（推荐）</option></select>
+              </div>
+              <div class="switch-row">
+                <div class="info"><b>TikTok / Google / Apple 核心放行保护</b><span>优先于国内黑洞，防止登录卡“正在验证”</span></div>
+                <select id="set-tiktok-guard"><option value="0">关闭</option><option value="1">开启（推荐）</option></select>
+              </div>
+              <div class="switch-row">
+                <div class="info"><b>防国产安卓切 4G/5G 护航（本地 204）</b><span>本地秒回华为/vivo/小米/Apple 探针，防切蜂窝暴露国内卡</span></div>
+                <select id="set-captive-guard"><option value="0">关闭</option><option value="1">开启（推荐）</option></select>
+              </div>
+              <div class="switch-row">
+                <div class="info"><b>全协议 DNS 加固（DoT 853 + DoH3 + 国内 DoH）</b><span>拦截 853 与 443 DoH/DoH3，强制走节点远端 IPv4 DNS</span></div>
+                <select id="set-dns-guard"><option value="0">关闭</option><option value="1">开启（推荐）</option></select>
+              </div>
+              <div class="switch-row">
+                <div class="info"><b>阻断 WebRTC / STUN 常见 UDP 端口</b><span>降低 WebRTC 暴露面</span></div>
+                <select id="set-block-webrtc"><option value="0">关闭</option><option value="1">开启</option></select>
+              </div>
+              <div class="switch-row">
+                <div class="info"><b>阻断 A-GPS SUPL (TCP 7275) 辅助定位</b><span>减少辅助定位上报风险</span></div>
+                <select id="set-block-supl"><option value="0">关闭</option><option value="1">开启</option></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>门户短域名、自助解绑与引擎参数</h2>
+            <div class="grid2" style="gap:10px">
+              <div class="field">
+                <label>内置门户短域名（手机直输）</label>
+                <input type="text" id="set-portal-domain" value="c.cc">
+              </div>
+              <div class="field">
+                <label>手机端自助解绑策略</label>
+                <select id="set-self-unbind-mode">
+                  <option value="allow">直接允许（手机点「解绑本机」秒解）</option>
+                  <option value="pin">需校验解绑码 / 原口令（防误触）</option>
+                  <option value="disabled">禁止手机自助解绑（仅管理员后台可解）</option>
+                </select>
+              </div>
+              <div class="field" style="grid-column:span 2">
+                <label>手机自助解绑验证密码 PIN（仅「需校验」模式生效；留空则输当前口令）</label>
+                <input type="text" id="set-self-unbind-pin" value="8888" placeholder="例如 8888">
+              </div>
+              <div class="field"><label>远端 DNS</label><input type="text" id="set-remote-dns" value="1.1.1.1"></div>
+              <div class="field">
+                <label>远端 DNS 协议</label>
+                <select id="set-remote-dns-proto"><option value="tcp">TCP (推荐)</option><option value="udp">UDP</option><option value="https">DoH</option></select>
+              </div>
+              <div class="field"><label>蓝绿排空超时(秒)</label><input type="number" id="set-drain-sec" value="120"></div>
+              <div class="field"><label>IP 巡检周期(分)</label><input type="number" id="set-patrol-min" value="15"></div>
+              <div class="field"><label>口令位数</label><input type="number" id="set-token-len" value="6"></div>
+              <div class="field"><label>默认有效期(分)</label><input type="number" id="set-default-val" value="0"></div>
+            </div>
+            <div class="row" style="margin-top:10px">
+              <div class="field" style="flex:1"><label>门户标题</label><input type="text" id="set-portal-title"></div>
+              <div class="field" style="flex:1"><label>门户说明</label><input type="text" id="set-portal-desc"></div>
+            </div>
+            <div class="field"><label>免绑定白名单 MAC</label><textarea id="set-whitelist" style="min-height:56px"></textarea></div>
+            <div class="row" style="margin-top:8px">
+              <button class="btn sec sm" id="btn-redetect-lan">重新探测 LAN 网段</button>
+              <span class="sub" id="lan-info-text"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>网站自定义白名单 / 黑名单（全局，已绑定设备生效）</h2>
+          <div class="grid2">
+            <div class="field"><label>网站白名单（优先放行，覆盖国内黑洞）</label><textarea id="set-site-allow" style="min-height:66px"></textarea></div>
+            <div class="field"><label>网站黑名单（强制阻断）</label><textarea id="set-site-block" style="min-height:66px"></textarea></div>
+          </div>
+          <div class="row" style="margin-top:12px;justify-content:flex-end">
+            <button class="btn" id="btn-save-settings">保存设置并蓝绿零中断生效</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. 授权 -->
+      <div class="tabpane" id="pane-license">
+        <div class="card">
+          <h2>离线一机一码授权（SG1 · 沿用旧设备码无缝升级）</h2>
+          <div class="kv">
+            <div class="k">授权状态</div><div id="lic-status-badge">--</div>
+            <div class="k">本机设备码</div><div><code class="mono" id="lic-device" style="font-size:15px;font-weight:700">--</code> <button class="btn sec sm" id="btn-copy-device">复制设备码</button></div>
+            <div class="k">授权信息</div><div id="lic-detail">--</div>
+          </div>
+          <div class="field">
+            <label>粘贴 SG1. 授权码</label>
+            <textarea id="lic-input" placeholder="SG1...."></textarea>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button class="btn" id="btn-lic-activate">导入并生效</button>
+            <button class="btn sec" id="btn-demo-fill-lic">填入演示有效授权码</button>
+            <button class="btn danger sec" id="btn-demo-revoke-lic">模拟授权过期锁定</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右侧：1:1 真实手机端门户联动沙盒 (index.html) -->
+  <div class="demo-phone-pane">
+    <div class="phone-sim-head">
+      <span>📱 <b>手机端实时画面</b>（演示机：vivo-X300-Pro）</span>
+      <span id="sim-mac-tag" class="mono">0e:6c:66:82:d2:75</span>
+    </div>
+    <div class="phone-sim-tools">
+      <button class="pchip" id="chip-open-short">输入 c.cc</button>
+      <button class="pchip" id="chip-scan-qr">模拟扫码 (?code=407965)</button>
+      <button class="pchip" id="chip-toggle-rmac">切换随机 MAC 演示</button>
+    </div>
+
+    <div class="phone-shell">
+      <div class="phone-browser-bar">
+        <span style="font-size:12px;color:#7fb0ff">🔒</span>
+        <input class="phone-url-input" id="m-url-bar" value="http://c.cc">
+        <button class="phone-go-btn" id="m-url-go">访问</button>
+      </div>
+
+      <div class="phone-viewport">
+        <div class="brand">
+          <span class="brand-l"><span class="dot">◈</span><span>口令器 V3 · 专线节点绑定</span></span>
+          <span class="short-tag" id="m-short-domain-tag">c.cc</span>
+        </div>
+
+        <div class="card" id="m-card-bind">
+          <h1 id="m-portal-title">网络口令绑定</h1>
+          <p class="desc" id="m-portal-desc">请输入管理员提供的口令，绑定后秒级生效。</p>
+          <div class="ok-box hide" id="m-bind-qr-tip"></div>
+          <div class="tip-box hide" id="m-bind-off-tip">ℹ 当前未开启强制门户拦截，你仍可直接输入口令绑定专线节点。</div>
+          <div class="warn-box hide" id="m-bind-random-mac">⚠ 检测到本机启用了「随机 MAC / 私有 Wi-Fi 地址」，建议在 Wi-Fi 详情中改为「使用设备 MAC」以免重连掉绑。</div>
+          <form id="m-bind-form" autocomplete="off">
+            <label for="m-token">上网口令</label>
+            <input class="token-input" id="m-token" inputmode="numeric" maxlength="12" placeholder="······" value="407965" required>
+            <button class="btn" id="m-btn-bind" type="submit">验证并秒速绑定</button>
+          </form>
+          <div class="pmsg" id="m-msg"></div>
+          <div class="dev"><span>本机 MAC</span><code id="m-dev-mac">0e:6c:66:82:d2:75</code></div>
+        </div>
+
+        <div class="card hide" id="m-card-bound">
+          <div class="state-icon ok">✓</div>
+          <h1 class="center">已绑定，专线已就绪</h1>
+          <div class="center"><span class="node-pill" id="m-node-name">--</span></div>
+          <div class="ok-box hide" id="m-bound-qr-banner"></div>
+          <div class="warn-box hide" id="m-bound-random-mac">⚠ 本机正在使用随机 MAC，若更换 Wi-Fi 随机地址可能失去绑定，建议切换为固定设备 MAC。</div>
+
+          <div class="ip-box">
+            <div class="ip-head">
+              <span class="ip-label">实际落地 IP（节点出口）</span>
+              <button class="mini" id="m-btn-ip-retry" type="button">重新检测</button>
+            </div>
+            <div class="ip-value" id="m-ip-value">正在检测…</div>
+            <div class="ip-meta" id="m-ip-meta"></div>
+          </div>
+
+          <div class="detail">
+            <div class="row"><span class="k">当前口令</span><span class="v mono" id="m-d-code">—</span></div>
+            <div class="row"><span class="k">节点协议</span><span class="v" id="m-d-type">—</span></div>
+            <div class="row"><span class="k">绑定设备</span><span class="v" id="m-d-device">vivo-X300-Pro</span></div>
+            <div class="row"><span class="k">绑定时间</span><span class="v" id="m-d-bound-at">—</span></div>
+            <div class="row"><span class="k">有效期</span><span class="v" id="m-d-expires">永久</span></div>
+          </div>
+
+          <div class="btn-row" id="m-bound-actions">
+            <button class="btn sec sm" id="m-btn-toggle-switch" type="button">切换口令 / 换节点</button>
+            <button class="btn danger sm" id="m-btn-self-unbind" type="button">解绑本机</button>
+          </div>
+
+          <div class="sub-panel hide" id="m-switch-panel">
+            <div class="sub-title">切换新口令（自动解绑旧节点并秒切）</div>
+            <input class="token-input sm" id="m-switch-token" inputmode="numeric" maxlength="12" placeholder="输入新口令">
+            <div class="sub-row">
+              <button class="btn sm" id="m-btn-do-switch" type="button">立即秒切节点</button>
+              <button class="btn sec sm" id="m-btn-cancel-switch" type="button">取消</button>
+            </div>
+          </div>
+
+          <div class="sub-panel hide" id="m-unbind-pin-panel">
+            <div class="sub-title" id="m-unbind-pin-label">请输入解绑验证密码</div>
+            <input class="token-input sm" id="m-unbind-pin" inputmode="numeric" maxlength="16" placeholder="输入验证码">
+            <div class="sub-row">
+              <button class="btn danger sm" id="m-btn-confirm-pin-unbind" type="button">确认解绑本机</button>
+              <button class="btn sec sm" id="m-btn-cancel-pin-unbind" type="button">取消</button>
+            </div>
+          </div>
+
+          <div class="pmsg" id="m-bound-msg" style="margin-top:0;margin-bottom:8px"></div>
+
+          <div class="tip-box">
+            <b>TikTok 防封自检清单（手机端）：</b><br>
+            1. 拔出国内 SIM 卡（或飞行模式仅开 Wi-Fi）<br>
+            2. 手机时区与语言与上方落地国家保持一致<br>
+            3. 关闭 GPS 定位、Wi-Fi/蓝牙扫描与 iCloud 私人中继
+          </div>
+          <div class="dev"><span>本机 MAC</span><code id="m-bound-mac">0e:6c:66:82:d2:75</code></div>
+        </div>
+
+        <div class="card hide" id="m-card-unlicensed">
+          <div class="state-icon wait">🔒</div>
+          <h1 class="center">系统未授权</h1>
+          <p class="desc center">当前系统尚未导入有效授权码，请联系网络管理员。</p>
+        </div>
+
+        <div class="footer" id="m-footer">随时在手机浏览器输入 http://c.cc 查看节点、换绑或解绑</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 真实后台弹窗：TikTok 体检 & 离线二维码 ==================== -->
+<div class="modal-mask" id="modal-check">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="mc-title">TikTok 网络环境体检</h3>
+      <button class="btn sec sm" id="mc-close">关闭</button>
+    </div>
+    <div id="mc-body">正在通过活跃 sing-box 槽位执行体检…</div>
+  </div>
+</div>
+
+<div class="modal-mask" id="modal-qr">
+  <div class="modal" style="max-width:410px">
+    <div class="modal-head">
+      <h3>扫码一步绑定 / 换绑</h3>
+      <button class="btn sec sm" id="qr-close">关闭</button>
+    </div>
+    <div style="text-align:center">
+      <div id="qr-svg-wrap" style="display:inline-block;padding:12px;background:#fff;border-radius:12px;margin:4px 0 10px;border:1px solid #e2e8f2"></div>
+      <div style="font-size:22px;font-weight:700;letter-spacing:4px" class="mono" id="qr-code-text">------</div>
+      <div class="sub" id="qr-node-text" style="margin:6px 0 10px"></div>
+      <div style="display:flex;gap:8px;justify-content:center;margin-bottom:10px">
+        <button class="btn sec sm" id="qr-mode-ip">IP 直连码</button>
+        <button class="btn sec sm" id="qr-mode-short">短域名码（c.cc）</button>
+      </div>
+      <div class="mono sub" id="qr-url-text" style="word-break:break-all;background:#f8fafc;padding:8px 10px;border-radius:8px;border:1px solid #e2e8f2;margin-bottom:10px"></div>
+      <div style="display:flex;gap:8px">
+        <button class="btn sm" id="qr-sim-scan" style="flex:1">📱 用右侧模拟手机扫此码</button>
+        <button class="btn sec sm" id="qr-copy-url">复制链接</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="msg" id="toast"></div>
+
+<!-- ==================== 底部悬浮新手引导气泡 ==================== -->
+<div class="tour-dock" id="tour-dock">
+  <div class="tour-dock-body">
+    <div class="tour-dock-step" id="tour-step-badge">引导 1 / 7</div>
+    <div class="tour-dock-title" id="tour-title">--</div>
+    <div class="tour-dock-desc" id="tour-desc">--</div>
+  </div>
+  <div class="tour-dock-btns">
+    <button class="tbtn" id="tour-say-btn">🔊 读本步</button>
+    <button class="tbtn" id="tour-prev">上一步</button>
+    <button class="tbtn active" id="tour-next">下一步 →</button>
+    <button class="tbtn" id="tour-close">自由试玩</button>
+  </div>
+</div>
+
+<script>
+/* ==================== 内置真实 qrcode.js（零外网离线生成 SVG） ==================== */
+(function (root) {
+	'use strict';
+	var EXP = new Array(512), LOG = new Array(256);
+	(function () {
+		var x = 1;
+		for (var i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+		for (var j = 255; j < 512; j++) EXP[j] = EXP[j - 255];
+	})();
+	function gfMul(a, b) { return (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]]; }
+	function rsPoly(ecLen) {
+		var p = [1];
+		for (var i = 0; i < ecLen; i++) {
+			var next = new Array(p.length + 1); for (var k = 0; k < next.length; k++) next[k] = 0;
+			var root = EXP[i];
+			for (var j = 0; j < p.length; j++) { next[j] ^= p[j]; next[j + 1] ^= gfMul(p[j], root); }
+			p = next;
+		}
+		return p;
+	}
+	function rsEncode(data, ecLen) {
+		var gen = rsPoly(ecLen), rem = new Array(ecLen); for (var i = 0; i < ecLen; i++) rem[i] = 0;
+		for (var d = 0; d < data.length; d++) {
+			var factor = data[d] ^ rem[0]; rem.shift(); rem.push(0);
+			if (factor !== 0) { for (var j = 0; j < ecLen; j++) rem[j] ^= gfMul(gen[j + 1], factor); }
+		}
+		return rem;
+	}
+	var VERSIONS = [
+		{ v: 1, data: 16, ec: 10, blocks: 1, align: [] },
+		{ v: 2, data: 28, ec: 16, blocks: 1, align: [6, 18] },
+		{ v: 3, data: 44, ec: 26, blocks: 1, align: [6, 22] },
+		{ v: 4, data: 64, ec: 18, blocks: 2, align: [6, 26] },
+		{ v: 5, data: 86, ec: 24, blocks: 2, align: [6, 30] },
+		{ v: 6, data: 108, ec: 16, blocks: 4, align: [6, 34] }
+	];
+	function utf8Bytes(str) {
+		var s = unescape(encodeURIComponent(String(str || ''))), out = [];
+		for (var i = 0; i < s.length; i++) out.push(s.charCodeAt(i) & 0xff);
+		return out;
+	}
+	function encodeCodewords(bytes) {
+		var spec = null;
+		for (var i = 0; i < VERSIONS.length; i++) { if (bytes.length + 2 <= VERSIONS[i].data) { spec = VERSIONS[i]; break; } }
+		if (!spec) throw new Error('QR 内容过长');
+		var bits = [];
+		function pushBits(val, len) { for (var b = len - 1; b >= 0; b--) bits.push((val >>> b) & 1); }
+		pushBits(4, 4); pushBits(bytes.length, 8);
+		for (var k = 0; k < bytes.length; k++) pushBits(bytes[k], 8);
+		var maxBits = spec.data * 8, term = Math.min(4, maxBits - bits.length);
+		for (var t = 0; t < term; t++) bits.push(0);
+		while (bits.length % 8 !== 0) bits.push(0);
+		var codewords = [];
+		for (var c = 0; c < bits.length; c += 8) { var v = 0; for (var j = 0; j < 8; j++) v = (v << 1) | bits[c + j]; codewords.push(v); }
+		var pad = [0xec, 0x11], pi = 0;
+		while (codewords.length < spec.data) codewords.push(pad[pi++ % 2]);
+		var blkDataLen = spec.data / spec.blocks, dBlocks = [], eBlocks = [];
+		for (var b = 0; b < spec.blocks; b++) { var slice = codewords.slice(b * blkDataLen, (b + 1) * blkDataLen); dBlocks.push(slice); eBlocks.push(rsEncode(slice, spec.ec)); }
+		var finalCw = [];
+		for (var x = 0; x < blkDataLen; x++) for (var bi = 0; bi < spec.blocks; bi++) finalCw.push(dBlocks[bi][x]);
+		for (var y = 0; y < spec.ec; y++) for (var bj = 0; bj < spec.blocks; bj++) finalCw.push(eBlocks[bj][y]);
+		return { spec: spec, codewords: finalCw };
+	}
+	function formatBits(mask) {
+		var data = mask & 7, rem = data << 10;
+		for (var i = 14; i >= 10; i--) if (rem & (1 << i)) rem ^= (0x537 << (i - 10));
+		return ((data << 10) | rem) ^ 0x5412;
+	}
+	function buildMatrix(text) {
+		var enc = encodeCodewords(utf8Bytes(text)), spec = enc.spec, N = spec.v * 4 + 17;
+		var mat = [], isFunc = [];
+		for (var r = 0; r < N; r++) { mat[r] = new Array(N); isFunc[r] = new Array(N); for (var c = 0; c < N; c++) { mat[r][c] = 0; isFunc[r][c] = false; } }
+		function setFunc(r, c, dark) { if (r < 0 || c < 0 || r >= N || c >= N) return; mat[r][c] = dark ? 1 : 0; isFunc[r][c] = true; }
+		function drawFinder(r0, c0) {
+			for (var dr = -1; dr <= 7; dr++) for (var dc = -1; dc <= 7; dc++) {
+				var r = r0 + dr, c = c0 + dc; if (r < 0 || c < 0 || r >= N || c >= N) continue;
+				var inBox = (dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6);
+				setFunc(r, c, inBox && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4)));
+			}
+		}
+		drawFinder(0, 0); drawFinder(0, N - 7); drawFinder(N - 7, 0);
+		for (var i = 8; i < N - 8; i++) { setFunc(6, i, (i % 2) === 0); setFunc(i, 6, (i % 2) === 0); }
+		var al = spec.align;
+		for (var ai = 0; ai < al.length; ai++) for (var aj = 0; aj < al.length; aj++) {
+			var ar = al[ai], ac = al[aj];
+			if ((ar === 6 && ac === 6) || (ar === 6 && ac === N - 7) || (ar === N - 7 && ac === 6)) continue;
+			for (var dr2 = -2; dr2 <= 2; dr2++) for (var dc2 = -2; dc2 <= 2; dc2++) setFunc(ar + dr2, ac + dc2, Math.max(Math.abs(dr2), Math.abs(dc2)) !== 1);
+		}
+		for (var f = 0; f <= 8; f++) if (f !== 6) { setFunc(8, f, false); setFunc(f, 8, false); }
+		for (var f2 = N - 8; f2 < N; f2++) { setFunc(8, f2, false); setFunc(f2, 8, false); }
+		setFunc(N - 8, 8, true);
+		var cw = enc.codewords, bitIdx = 0, totalBits = cw.length * 8, dirUp = true;
+		for (var col = N - 1; col >= 1; col -= 2) {
+			if (col === 6) col = 5;
+			for (var step = 0; step < N; step++) {
+				var row = dirUp ? (N - 1 - step) : step;
+				for (var dx = 0; dx < 2; dx++) {
+					var cc = col - dx;
+					if (!isFunc[row][cc]) {
+						var bit = 0; if (bitIdx < totalBits) { bit = (cw[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1; bitIdx++; }
+						mat[row][cc] = bit;
+					}
+				}
+			}
+			dirUp = !dirUp;
+		}
+		function maskCond(m, r, c) {
+			switch (m) {
+				case 0: return (r + c) % 2 === 0; case 1: return r % 2 === 0; case 2: return c % 3 === 0; case 3: return (r + c) % 3 === 0;
+				case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0; case 5: return ((r * c) % 2 + (r * c) % 3) === 0;
+				case 6: return (((r * c) % 2 + (r * c) % 3) % 2) === 0; default: return (((r + c) % 2 + (r * c) % 3) % 2) === 0;
+			}
+		}
+		function applyFormat(grid, m) {
+			var fb = formatBits(m);
+			for (var k = 0; k <= 5; k++) grid[8][k] = (fb >>> (14 - k)) & 1;
+			grid[8][7] = (fb >>> 8) & 1; grid[8][8] = (fb >>> 7) & 1; grid[7][8] = (fb >>> 6) & 1;
+			for (var k2 = 0; k2 <= 5; k2++) grid[5 - k2][8] = (fb >>> (5 - k2)) & 1;
+			for (var k3 = 0; k3 < 8; k3++) grid[8][N - 1 - k3] = (fb >>> k3) & 1;
+			for (var k4 = 0; k4 < 7; k4++) grid[N - 1 - k4][8] = (fb >>> (14 - k4)) & 1;
+		}
+		function penalty(g) {
+			var score = 0, darkCount = 0;
+			for (var r = 0; r < N; r++) {
+				var runR = 1, runC = 1;
+				for (var c = 0; c < N; c++) {
+					if (g[r][c]) darkCount++;
+					if (c > 0) {
+						if (g[r][c] === g[r][c - 1]) runR++; else { if (runR >= 5) score += 3 + (runR - 5); runR = 1; }
+						if (g[c][r] === g[c - 1][r]) runC++; else { if (runC >= 5) score += 3 + (runC - 5); runC = 1; }
+					}
+					if (r < N - 1 && c < N - 1) { var v = g[r][c]; if (v === g[r][c + 1] && v === g[r + 1][c] && v === g[r + 1][c + 1]) score += 3; }
+				}
+				if (runR >= 5) score += 3 + (runR - 5); if (runC >= 5) score += 3 + (runC - 5);
+			}
+			return score + Math.floor(Math.abs(darkCount * 100 / (N * N) - 50) / 5) * 10;
+		}
+		var best = null, bestScore = 1e9;
+		for (var m = 0; m < 8; m++) {
+			var g = [];
+			for (var r2 = 0; r2 < N; r2++) {
+				g[r2] = new Array(N);
+				for (var c2 = 0; c2 < N; c2++) g[r2][c2] = (!isFunc[r2][c2] && maskCond(m, r2, c2)) ? (mat[r2][c2] ^ 1) : mat[r2][c2];
+			}
+			applyFormat(g, m);
+			var sc = penalty(g); if (sc < bestScore) { bestScore = sc; best = g; }
+		}
+		return best;
+	}
+	function toSVG(text, sizePx) {
+		var g = buildMatrix(text), N = g.length, quiet = 4, total = N + quiet * 2, sz = sizePx || 200, paths = [];
+		for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (g[r][c]) paths.push('M' + (c + quiet) + ',' + (r + quiet) + 'h1v1h-1z');
+		return '<svg xmlns="http://www.w3.org/2000/svg" width="' + sz + '" height="' + sz + '" viewBox="0 0 ' + total + ' ' + total + '" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path fill="#0b1220" d="' + paths.join('') + '"/></svg>';
+	}
+	root.PW2QR = { buildMatrix: buildMatrix, toSVG: toSVG };
+})(window);
+
+/* ==================== 全真交互沙盒逻辑（1:1 真实后台 + 手机门户双向联动） ==================== */
+(function () {
+	'use strict';
+	var $ = function (id) { return document.getElementById(id); };
+	function esc(s) {
+		return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+		});
+	}
+	function fmtTime(ts) {
+		if (!ts || ts <= 0) return '—';
+		var d = new Date(ts * 1000);
+		function p(n) { return n < 10 ? '0' + n : '' + n; }
+		return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+	}
+	function isRandomMac(mac) {
+		var second = (mac || '').charAt(1).toLowerCase();
+		return second === '2' || second === '6' || second === 'a' || second === 'e';
+	}
+	var toastTimer = null;
+	function toast(msg, type) {
+		var el = $('toast');
+		el.textContent = msg;
+		el.className = 'msg show' + (type ? ' ' + type : '');
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(function () { el.className = 'msg'; }, 3200);
+	}
+	function copyText(text, okMsg) {
+		if (!text) return;
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(text).then(function () { toast(okMsg || '已复制', 'ok'); }, function () { window.prompt('请手动复制', text); });
+			return;
+		}
+		window.prompt('请手动复制', text);
+	}
+
+	/* ---------------- 内存数据库（模拟 /etc/pw2token/state.json + nodes.json + sing-box） ---------------- */
+	var DB = null;
+	var SIM_PHONE = { mac: '0e:6c:66:82:d2:75', ip: '192.168.10.243', hostname: 'vivo-X300-Pro', qrCode: '' };
+	var drainTimer = null;
+
+	function seedDemoData() {
+		var now = Math.floor(Date.now() / 1000);
+		DB = {
+			licensed: true,
+			license: {
+				active: true, devicePretty: '94426F-D11553-53A439-26C3FA',
+				customer: '60', seq: 17, remainingDays: 47, exp: now + 47 * 86400, reason: 'ok', reasonText: '已授权'
+			},
+			engine: { active_slot: 'A', draining: false, active_connections: 18 },
+			counters: { guard_dropped: 12, dnsguard_dropped: 46, icmp_dropped: 128, cn_nets_count: 5517 },
+			settings: {
+				enabled: true, cn_block: true, tiktok_guard: true, captive_guard: true, dns_guard: true,
+				block_webrtc: true, block_supl: false, remote_dns: '1.1.1.1', remote_dns_protocol: 'tcp',
+				drain_timeout_sec: 120, patrol_interval_min: 15, token_length: 6, default_validity_min: 0,
+				portal_title: '网络口令绑定', portal_desc: '请输入管理员提供的口令，绑定成功后即可正常上网',
+				portal_domain: 'c.cc', self_unbind_mode: 'allow', self_unbind_pin: '8888',
+				lan_if: 'br-lan', lan_ip: '192.168.10.1', lan_cidr: '192.168.10.0/24',
+				whitelist: ['ac:9e:17:ed:3b:10'], site_allow: [], site_block: []
+			},
+			subs: [
+				{ id: 'sub1', name: '香港主力中转机场', url: 'https://sub.example.com/clash', node_count: 1, updated_at: now - 1800 }
+			],
+			nodes: [
+				{
+					id: 'n_hk_relay', name: '香港BGP主力中转', group: '中转机场', protocol: 'hysteria2',
+					server: 'hk-bgp.transit.example', port: 30026, detour_id: '', max_devices: 0, udp_mode: 'auto',
+					health: { alive: true, exit_ip: '43.154.18.92', country: '中国香港', city: '香港', timezone: 'Asia/Hong_Kong', isp: 'Tencent Cloud', asn: 'AS132203', rtt_ms: 34 }
+				},
+				{
+					id: 'n_us_res1', name: '美国静态住宅-01', group: '静态住宅落地', protocol: 'socks',
+					server: '38.145.102.88', port: 1080, detour_id: 'n_hk_relay', max_devices: 2, udp_mode: 'quic_downgrade',
+					health: { alive: true, exit_ip: '38.145.102.88', country: '美国', city: '洛杉矶', timezone: 'America/Los_Angeles', isp: 'Frontier Residential', asn: 'AS5650', rtt_ms: 142 }
+				},
+				{
+					id: 'n_us_res2', name: '美国独享住宅-02', group: '静态住宅落地', protocol: 'socks',
+					server: '172.86.114.25', port: 1080, detour_id: 'n_hk_relay', max_devices: 1, udp_mode: 'quic_downgrade',
+					health: { alive: true, exit_ip: '172.86.114.25', country: '美国', city: '达拉斯', timezone: 'America/Chicago', isp: 'AT&T Fiber', asn: 'AS7018', rtt_ms: 158 }
+				},
+				{
+					id: 'n_uk_res1', name: '英国双ISP住宅-01', group: '静态住宅落地', protocol: 'socks',
+					server: '185.220.44.19', port: 1080, detour_id: 'n_hk_relay', max_devices: 0, udp_mode: 'auto',
+					health: { alive: true, exit_ip: '185.220.44.19', country: '英国', city: '伦敦', timezone: 'Europe/London', isp: 'Vodafone UK', asn: 'AS5378', rtt_ms: 176 }
+				}
+			],
+			tokens: [
+				{
+					id: 't1', code: '812719', node_id: 'n_us_res1', state: 'bound', mac: '32:01:e5:ea:63:24',
+					ip: '192.168.10.101', hostname: 'iPhone-15-Pro', device_name: '运营机-美区01',
+					bound_at: now - 7200, created_at: now - 8000, validity_min: 0, expires_at: 0
+				},
+				{
+					id: 't2', code: '818357', node_id: 'n_us_res1', state: 'bound', mac: '48:2c:a0:19:77:02',
+					ip: '192.168.10.102', hostname: 'Redmi-Note13', device_name: '运营机-美区02',
+					bound_at: now - 3600, created_at: now - 8000, validity_min: 0, expires_at: 0
+				},
+				{
+					id: 't3', code: '407965', node_id: 'n_us_res2', state: 'unused', mac: null,
+					ip: null, hostname: null, device_name: '', bound_at: 0, created_at: now - 600, validity_min: 0, expires_at: 0
+				},
+				{
+					id: 't4', code: '992014', node_id: 'n_uk_res1', state: 'unused', mac: null,
+					ip: null, hostname: null, device_name: '', bound_at: 0, created_at: now - 500, validity_min: 0, expires_at: 0
+				}
+			]
+		};
+		SIM_PHONE = { mac: '0e:6c:66:82:d2:75', ip: '192.168.10.243', hostname: 'vivo-X300-Pro', qrCode: '' };
+		$('m-token').value = '407965';
+		$('m-url-bar').value = 'http://' + DB.settings.portal_domain;
+	}
+
+	function findNode(id) {
+		for (var i = 0; i < DB.nodes.length; i++) if (DB.nodes[i].id === id) return DB.nodes[i];
+		return null;
+	}
+	function nodeBoundCount(nid) {
+		var c = 0; DB.tokens.forEach(function (t) { if (t.state === 'bound' && t.node_id === nid) c++; }); return c;
+	}
+	function triggerBlueGreen(reason) {
+		DB.engine.active_slot = DB.engine.active_slot === 'A' ? 'B' : 'A';
+		DB.engine.draining = true;
+		clearTimeout(drainTimer);
+		renderAll();
+		drainTimer = setTimeout(function () {
+			DB.engine.draining = false;
+			renderAll();
+		}, 2600);
+		if (reason) toast(reason + '：蓝绿热切到槽位 ' + DB.engine.active_slot + '（存量连接 0 中断排空）', 'ok');
+	}
+
+	/* ---------------- 真实后端视图组装（与 backend status/list/portal_status 字段对齐） ---------------- */
+	function buildNodesView() {
+		var ipCount = {};
+		DB.nodes.forEach(function (n) {
+			var eip = (n.health && n.health.exit_ip) || '';
+			if (eip) ipCount[eip] = (ipCount[eip] || 0) + 1;
+		});
+		return DB.nodes.map(function (n) {
+			var d = n.detour_id ? findNode(n.detour_id) : null;
+			var eip = (n.health && n.health.exit_ip) || '';
+			return {
+				id: n.id, name: n.name, group: n.group, protocol: n.protocol, server: n.server, port: n.port,
+				detour_id: n.detour_id, detour_name: d ? d.name : '', max_devices: n.max_devices || 0,
+				udp_mode: n.udp_mode || 'auto', bound_count: nodeBoundCount(n.id),
+				same_exit_ip_nodes: eip ? (ipCount[eip] || 0) : 0, health: n.health || {}
+			};
+		});
+	}
+	function exitIpDeviceCount(eip) {
+		if (!eip) return 0;
+		var c = 0;
+		DB.tokens.forEach(function (t) {
+			if (t.state === 'bound') {
+				var n = findNode(t.node_id);
+				if (n && n.health && n.health.exit_ip === eip) c++;
+			}
+		});
+		return c;
+	}
+	function buildBoundView() {
+		return DB.tokens.filter(function (t) { return t.state === 'bound'; }).map(function (t) {
+			var n = findNode(t.node_id), d = (n && n.detour_id) ? findNode(n.detour_id) : null;
+			var h = (n && n.health) || {};
+			return {
+				id: t.id, code: t.code, node_id: t.node_id, node_name: n ? n.name : t.node_id,
+				node_protocol: n ? n.protocol : '', detour_name: d ? d.name : '',
+				exit_ip: h.exit_ip || '', country: h.country || '', city: h.city || '',
+				ip_drifted: false, node_alive: h.alive !== false, node_exists: !!n,
+				same_exit_ip_devices: exitIpDeviceCount(h.exit_ip),
+				mac: t.mac, random_mac: isRandomMac(t.mac), ip: t.ip, hostname: t.hostname,
+				device_name: t.device_name || '', display_name: t.device_name || t.hostname || t.mac,
+				bound_at: t.bound_at, expires_at: t.expires_at, proxy_ready: DB.licensed && !!n
+			};
+		});
+	}
+	function buildStatusView() {
+		var bound = DB.tokens.filter(function (t) { return t.state === 'bound'; }).length;
+		return {
+			version: '3.0.0', edition: 'licensed', free_edition: false,
+			enabled: DB.licensed && DB.settings.enabled,
+			cn_block: DB.settings.cn_block, tiktok_guard: DB.settings.tiktok_guard,
+			captive_guard: DB.settings.captive_guard, dns_guard: DB.settings.dns_guard,
+			block_webrtc: DB.settings.block_webrtc, block_supl: DB.settings.block_supl,
+			guard_ready: DB.licensed, licensed: DB.licensed, license: DB.license,
+			portal_domain: DB.settings.portal_domain, self_unbind_mode: DB.settings.self_unbind_mode,
+			token_bound: bound, token_unused: DB.tokens.length - bound,
+			engine: {
+				running: DB.licensed, active_slot: DB.engine.active_slot, active_nodes: DB.nodes.length,
+				active_connections: bound * 8 + 4,
+				slot_A: { draining: DB.engine.draining && DB.engine.active_slot === 'B' },
+				slot_B: { draining: DB.engine.draining && DB.engine.active_slot === 'A' }
+			},
+			capacity: { dhcp_leases: bound + 3, dhcp_capacity: 254, singbox_rss_mb: 48, singbox_fds: 24 + bound * 2, conntrack_count: 45 + bound * 12, conntrack_max: 65535, warnings: [] },
+			cn_block_state: DB.counters
+		};
+	}
+
+	/* ---------------- 管理后台渲染（复用真实 admin.js 逻辑） ---------------- */
+	var S = { status: {}, nodes: [], tokens: [], bound: [], settings: {}, subs: [] };
+	var LISTS = {
+		bound:  { item: '.bind-chk', all: 'bind-check-all', count: 'bind-sel-count', btns: ['btn-batch-unbind'], last: -1 },
+		gen:    { item: '.gen-chk',  all: 'gen-check-all',  count: 'gen-sel-count',  btns: [], last: -1 },
+		tokens: { item: '.tok-chk',  all: 'token-check-all', count: 'token-sel-count', btns: ['btn-token-unbind', 'btn-token-delete'], last: -1 },
+		nodes:  { item: '.node-chk', all: 'node-check-all', count: 'node-sel-count', btns: ['btn-batch-chain', 'btn-node-delete'], last: -1 }
+	};
+	function rowsOf(k) { return Array.prototype.slice.call(document.querySelectorAll(LISTS[k].item)); }
+	function selVals(k) { return rowsOf(k).filter(function (c) { return c.checked; }).map(function (c) { return c.value; }); }
+	function updateSel(k) {
+		var cfg = LISTS[k], rows = rowsOf(k), sel = rows.filter(function (c) { return c.checked; });
+		var ce = $(cfg.count); if (ce) ce.innerHTML = '已选 <b>' + sel.length + '</b>' + (rows.length ? ' / ' + rows.length : '');
+		var all = $(cfg.all); if (all) { all.checked = rows.length > 0 && sel.length === rows.length; all.indeterminate = sel.length > 0 && sel.length < rows.length; }
+		cfg.btns.forEach(function (bid) { var b = $(bid); if (b) b.disabled = (sel.length === 0); });
+	}
+	document.addEventListener('click', function (ev) {
+		var el = ev.target; if (!el || el.tagName !== 'INPUT' || el.type !== 'checkbox') return;
+		Object.keys(LISTS).forEach(function (k) {
+			var cfg = LISTS[k];
+			if (el.matches && el.matches(cfg.item)) {
+				var rows = rowsOf(k), idx = rows.indexOf(el);
+				if (ev.shiftKey && cfg.last >= 0 && idx >= 0 && cfg.last !== idx) {
+					var a = Math.min(cfg.last, idx), b = Math.max(cfg.last, idx);
+					for (var i = a; i <= b; i++) rows[i].checked = el.checked;
+				}
+				cfg.last = idx; updateSel(k);
+			} else if (el.id === cfg.all) {
+				rowsOf(k).forEach(function (c) { c.checked = el.checked; }); cfg.last = -1; updateSel(k);
+			}
+		});
+	});
+
+	function activateTab(name) {
+		Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.classList.toggle('active', t.getAttribute('data-tab') === name); });
+		Array.prototype.forEach.call(document.querySelectorAll('.tabpane'), function (p) { p.classList.toggle('active', p.id === 'pane-' + name); });
+	}
+	Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
+		t.addEventListener('click', function () { activateTab(t.getAttribute('data-tab')); });
+	});
+
+	function renderHeader() {
+		var st = S.status, L = st.license || {}, cap = st.capacity || {}, eng = st.engine || {};
+		var draining = (eng.slot_A && eng.slot_A.draining) || (eng.slot_B && eng.slot_B.draining);
+		var lb = $('license-banner');
+		if (!L.active) { lb.style.display = ''; lb.innerHTML = '<b>系统未授权：功能已锁定</b> 请到「授权」页导入 SG1 授权码（演示可一键填入）。'; }
+		else lb.style.display = 'none';
+
+		var b = [];
+		b.push('<span class="badge ' + (eng.running ? 'ok' : 'warn') + '">sing-box 槽位 <b>' + esc(eng.active_slot) + '</b>'
+			+ (eng.running ? (' 运行中 · ' + eng.active_nodes + ' 节点 · ' + eng.active_connections + ' 连接') : ' 待机')
+			+ (draining ? ' · 旧槽排空中' : '') + '</span>');
+		b.push('<span class="badge ' + (st.guard_ready ? 'ok' : 'err') + '">Kill Switch / IPv6：<b>' + (st.guard_ready ? '生效' : '未就绪') + '</b></span>');
+		b.push('<span class="badge ' + (st.enabled ? 'ok' : 'warn') + '">门户：<b>' + (st.enabled ? '开启' : '关闭') + '</b></span>');
+		b.push('<span class="badge ' + (st.cn_block ? 'ok' : '') + '">国内黑洞：<b>' + (st.cn_block ? '开' : '关') + '</b></span>');
+		b.push('<span class="badge ' + (st.captive_guard ? 'ok' : 'warn') + '">防切4G/5G：<b>' + (st.captive_guard ? '开' : '关') + '</b></span>');
+		b.push('<span class="badge ' + (st.dns_guard ? 'ok' : 'warn') + '">DNS加固：<b>' + (st.dns_guard ? '开' : '关') + '</b></span>');
+		b.push('<span class="badge">设备：<b>' + st.token_bound + '</b> 绑定 / <b>' + st.token_unused + '</b> 待用</span>');
+		b.push('<span class="badge">内存：<b>' + cap.singbox_rss_mb + 'MB</b> (FD ' + cap.singbox_fds + ')</span>');
+		b.push('<span class="badge ' + (L.active ? 'ok' : 'err') + '">授权：<b>' + (L.active ? '已授权' : '未授权') + '</b>' + (L.active ? ' · 剩 ' + L.remainingDays + ' 天' : '') + '</span>');
+		$('badges').innerHTML = b.join('');
+	}
+
+	function renderBound() {
+		LISTS.bound.last = -1;
+		var kw = ($('bound-search').value || '').trim().toLowerCase(), flt = $('bound-filter').value || 'all';
+		var rows = S.bound.filter(function (x) {
+			if (flt === 'random_mac' && !x.random_mac) return false;
+			if (flt === 'drifted' && !x.ip_drifted) return false;
+			if (flt === 'shared_ip' && (x.same_exit_ip_devices || 0) <= 1) return false;
+			if (flt === 'unhealthy' && x.node_alive !== false && x.node_exists !== false) return false;
+			if (kw && [x.display_name, x.mac, x.ip, x.node_name, x.code, x.exit_ip, x.country].join(' ').toLowerCase().indexOf(kw) === -1) return false;
+			return true;
+		});
+		if (!rows.length) { $('bound-tbody').innerHTML = '<tr><td colspan="8" class="sub" style="text-align:center;padding:20px">暂无匹配的已绑定设备</td></tr>'; updateSel('bound'); return; }
+		$('bound-tbody').innerHTML = rows.map(function (x) {
+			var tags = [x.proxy_ready ? '<span class="pill ok">就绪</span>' : '<span class="pill err">未就绪</span>'];
+			if (x.random_mac) tags.push('<span class="pill warn">随机MAC</span>');
+			if ((x.same_exit_ip_devices || 0) > 1) tags.push('<span class="pill warn">同IP ' + x.same_exit_ip_devices + '台</span>');
+			var exitText = x.exit_ip ? ('<span class="mono">' + esc(x.exit_ip) + '</span><br><span class="sub">' + esc(x.country + ' · ' + x.city) + '</span>') : '—';
+			var chain = x.detour_name ? ('<div class="sub">中转: ' + esc(x.detour_name) + '</div>') : '';
+			return '<tr>'
+				+ '<td><input type="checkbox" class="bind-chk" value="' + esc(x.id) + '"></td>'
+				+ '<td><b>' + esc(x.display_name) + '</b> <button class="btn sec sm act-rename" data-id="' + esc(x.id) + '" data-cur="' + esc(x.device_name) + '">改名</button><div class="mono sub">' + esc(x.mac) + ' · ' + esc(x.ip) + '</div></td>'
+				+ '<td class="mono"><b>' + esc(x.code) + '</b></td>'
+				+ '<td>' + esc(x.node_name) + ' <span class="pill gray">' + esc(x.node_protocol.toUpperCase()) + '</span>' + chain + '</td>'
+				+ '<td>' + exitText + '</td>'
+				+ '<td>' + tags.join(' ') + '</td>'
+				+ '<td><div class="sub">' + fmtTime(x.bound_at) + '</div><div class="sub">永久</div></td>'
+				+ '<td style="white-space:nowrap"><button class="btn sm act-check" data-mac="' + esc(x.mac) + '" data-name="' + esc(x.display_name) + '">TikTok 体检</button> <button class="btn danger sm act-unbind" data-id="' + esc(x.id) + '">解绑</button></td></tr>';
+		}).join('');
+		updateSel('bound');
+	}
+
+	function renderGenNodes() {
+		LISTS.gen.last = -1;
+		var kw = ($('gen-node-search').value || '').trim().toLowerCase();
+		var list = S.nodes.filter(function (n) { return !kw || [n.name, n.group, n.protocol, n.server].join(' ').toLowerCase().indexOf(kw) !== -1; });
+		$('gen-node-tbody').innerHTML = list.map(function (n) {
+			var lim = n.max_devices > 0 ? (n.bound_count + '/' + n.max_devices) : (n.bound_count + '/不限');
+			var h = n.health || {};
+			return '<tr><td><input type="checkbox" class="gen-chk" value="' + esc(n.id) + '"></td>'
+				+ '<td><b>' + esc(n.name) + '</b></td><td><span class="pill gray">' + esc(n.group) + '</span></td>'
+				+ '<td>' + esc(n.protocol.toUpperCase()) + (n.detour_name ? (' <span class="pill info">链:' + esc(n.detour_name) + '</span>') : '') + '</td>'
+				+ '<td class="mono">' + lim + '</td><td class="mono sub">' + esc(h.exit_ip || '—') + ' ' + esc(h.country || '') + '</td></tr>';
+		}).join('');
+		updateSel('gen');
+	}
+
+	function renderTokens() {
+		LISTS.tokens.last = -1;
+		var kw = ($('token-search').value || '').trim().toLowerCase(), flt = $('token-filter').value || 'all';
+		var list = S.tokens.filter(function (t) {
+			if (flt !== 'all' && t.state !== flt) return false;
+			if (kw && [t.code, t.node_name, t.mac, t.device_name, t.hostname].join(' ').toLowerCase().indexOf(kw) === -1) return false;
+			return true;
+		});
+		if (!list.length) { $('token-tbody').innerHTML = '<tr><td colspan="8" class="sub" style="text-align:center;padding:20px">暂无口令</td></tr>'; updateSel('tokens'); return; }
+		$('token-tbody').innerHTML = list.map(function (t) {
+			var n = findNode(t.node_id), nname = n ? n.name : t.node_id;
+			var stPill = t.state === 'bound' ? '<span class="pill ok">已绑定</span>' : '<span class="pill gray">未绑定</span>';
+			var dev = t.state === 'bound' ? (esc(t.device_name || t.hostname) + ' <span class="mono sub">' + esc(t.mac) + '</span>') : '—';
+			return '<tr><td><input type="checkbox" class="tok-chk" value="' + esc(t.id) + '"></td>'
+				+ '<td class="mono"><b>' + esc(t.code) + '</b></td><td>' + esc(nname) + '</td><td>' + stPill + '</td><td>' + dev + '</td>'
+				+ '<td>永久</td><td class="sub">' + fmtTime(t.created_at) + '</td>'
+				+ '<td style="white-space:nowrap"><button class="btn sec sm act-token-qr" data-code="' + esc(t.code) + '" data-node="' + esc(nname) + '">二维码</button></td></tr>';
+		}).join('');
+		updateSel('tokens');
+	}
+
+	function renderNodesAndSubs() {
+		LISTS.nodes.last = -1;
+		var detourOpts = '<option value="">不走中转（单跳直连落地）</option>' + S.nodes.map(function (n) {
+			return '<option value="' + esc(n.id) + '">' + esc(n.name) + ' (' + esc(n.protocol) + ')</option>';
+		}).join('');
+		var curBulkD = $('bulk-detour').value || 'n_hk_relay', curBatchD = $('batch-chain-detour').value;
+		$('bulk-detour').innerHTML = detourOpts;
+		$('bulk-detour').value = findNode(curBulkD) ? curBulkD : '';
+		$('batch-chain-detour').innerHTML = '<option value="">批量设中转：无</option>' + S.nodes.map(function (n) {
+			return '<option value="' + esc(n.id) + '">中转 → ' + esc(n.name) + '</option>';
+		}).join('');
+		$('batch-chain-detour').value = curBatchD;
+
+		var groups = {}, curG = $('node-group-filter').value;
+		S.nodes.forEach(function (n) { if (n.group) groups[n.group] = true; });
+		$('node-group-filter').innerHTML = '<option value="">全部分组 (' + S.nodes.length + ')</option>' + Object.keys(groups).map(function (g) { return '<option value="' + esc(g) + '">' + esc(g) + '</option>'; }).join('');
+		$('node-group-filter').value = curG;
+
+		$('sub-tbody').innerHTML = S.subs.length ? S.subs.map(function (s) {
+			return '<tr><td><b>' + esc(s.name) + '</b></td><td class="mono">' + s.node_count + '</td><td class="sub">' + fmtTime(s.updated_at) + '</td>'
+				+ '<td><button class="btn sec sm act-sub-sync" data-id="' + esc(s.id) + '">更新</button> <button class="btn danger sm act-sub-del" data-id="' + esc(s.id) + '">删除</button></td></tr>';
+		}).join('') : '<tr><td colspan="4" class="sub" style="text-align:center">暂无订阅</td></tr>';
+
+		var kw = ($('node-search').value || '').trim().toLowerCase(), gf = $('node-group-filter').value || '';
+		var shown = S.nodes.filter(function (n) {
+			if (gf && n.group !== gf) return false;
+			if (kw && [n.name, n.group, n.server, n.protocol, n.health && n.health.exit_ip].join(' ').toLowerCase().indexOf(kw) === -1) return false;
+			return true;
+		});
+		$('node-tbody').innerHTML = shown.map(function (n) {
+			var h = n.health || {}, lim = n.max_devices > 0 ? (n.bound_count + ' / ' + n.max_devices) : (n.bound_count + ' / 不限');
+			var ipHtml = h.exit_ip ? ('<span class="mono">' + esc(h.exit_ip) + '</span>' + (n.same_exit_ip_nodes > 1 ? ' <span class="pill warn">撞IP</span>' : '') + '<div class="sub">' + esc(h.country + '·' + h.city + ' ' + h.rtt_ms + 'ms') + '</div>') : '—';
+			return '<tr><td><input type="checkbox" class="node-chk" value="' + esc(n.id) + '"></td>'
+				+ '<td><b>' + esc(n.name) + '</b><div class="sub">' + esc(n.group) + '</div></td>'
+				+ '<td><span class="pill gray">' + esc(n.protocol.toUpperCase()) + '</span><div class="mono sub">' + esc(n.server) + ':' + esc(n.port) + '</div></td>'
+				+ '<td>' + (n.detour_name ? '<span class="pill info">' + esc(n.detour_name) + '</span>' : '<span class="sub">直出</span>') + '</td>'
+				+ '<td class="mono">' + lim + '</td><td>' + ipHtml + '</td>'
+				+ '<td>' + (n.udp_mode === 'quic_downgrade' ? '<span class="pill warn">QUIC降级</span>' : '<span class="sub">正常</span>') + '</td>'
+				+ '<td style="white-space:nowrap"><button class="btn sec sm act-probe-node" data-id="' + esc(n.id) + '">测速/落地</button>'
+				+ (n.bound_count > 0 ? (' <button class="btn danger sm act-unbind-node" data-id="' + esc(n.id) + '" data-name="' + esc(n.name) + '" data-cnt="' + n.bound_count + '">清空绑定(' + n.bound_count + ')</button>') : '')
+				+ '</td></tr>';
+		}).join('');
+		updateSel('nodes');
+	}
+
+	function renderSettings() {
+		var set = S.settings, cn = S.status.cn_block_state, cap = S.status.capacity, eng = S.status.engine;
+		$('runtime-stats').innerHTML = [
+			{ l: '活跃 sing-box 槽位', v: eng.active_slot + (eng.running ? ' (运行中)' : ' (已锁定)') },
+			{ l: 'Kill Switch 拦截', v: cn.guard_dropped },
+			{ l: 'DNS 加固拦截', v: cn.dnsguard_dropped },
+			{ l: '国内 ICMP 拦截', v: cn.icmp_dropped },
+			{ l: '国内 CIDR 条数', v: cn.cn_nets_count },
+			{ l: 'Conntrack', v: cap.conntrack_count + '/' + cap.conntrack_max }
+		].map(function (x) { return '<div class="stat-box"><div class="lbl">' + x.l + '</div><div class="val">' + x.v + '</div></div>'; }).join('');
+		$('set-enabled').value = set.enabled ? '1' : '0';
+		$('set-cn-block').value = set.cn_block ? '1' : '0';
+		$('set-tiktok-guard').value = set.tiktok_guard ? '1' : '0';
+		$('set-captive-guard').value = set.captive_guard ? '1' : '0';
+		$('set-dns-guard').value = set.dns_guard ? '1' : '0';
+		$('set-block-webrtc').value = set.block_webrtc ? '1' : '0';
+		$('set-block-supl').value = set.block_supl ? '1' : '0';
+		$('set-portal-domain').value = set.portal_domain;
+		$('set-self-unbind-mode').value = set.self_unbind_mode;
+		$('set-self-unbind-pin').value = set.self_unbind_pin;
+		$('set-remote-dns').value = set.remote_dns;
+		$('set-remote-dns-proto').value = set.remote_dns_protocol;
+		$('set-drain-sec').value = set.drain_timeout_sec;
+		$('set-patrol-min').value = set.patrol_interval_min;
+		$('set-token-len').value = set.token_length;
+		$('set-default-val').value = set.default_validity_min;
+		$('set-portal-title').value = set.portal_title;
+		$('set-portal-desc').value = set.portal_desc;
+		$('set-whitelist').value = (set.whitelist || []).join('\n');
+		$('set-site-allow').value = (set.site_allow || []).join('\n');
+		$('set-site-block').value = (set.site_block || []).join('\n');
+		$('lan-info-text').textContent = '当前 LAN：' + set.lan_if + ' · ' + set.lan_ip + ' (' + set.lan_cidr + ')' + (set.portal_domain ? ' · 短域名 http://' + set.portal_domain : '');
+	}
+
+	function renderLicense() {
+		var L = DB.license;
+		$('lic-device').textContent = L.devicePretty;
+		$('lic-status-badge').innerHTML = L.active ? '<span class="pill ok">已授权</span>' : '<span class="pill err">未授权（已过期锁定）</span>';
+		$('lic-detail').textContent = L.active ? ('客户: ' + L.customer + ' · 序号: ' + L.seq + ' · 剩余 ' + L.remainingDays + ' 天') : '请导入有效的 SG1. 授权码恢复门户与防护';
+	}
+
+	/* ---------------- 右侧：真实手机端渲染与联动 ---------------- */
+	function renderPhone() {
+		var set = DB.settings;
+		$('sim-mac-tag').textContent = SIM_PHONE.mac;
+		$('m-dev-mac').textContent = SIM_PHONE.mac;
+		$('m-bound-mac').textContent = SIM_PHONE.mac;
+		$('m-portal-title').textContent = set.portal_title;
+		$('m-portal-desc').textContent = set.portal_desc;
+		var pdom = set.portal_domain || '';
+		$('m-short-domain-tag').textContent = pdom;
+		$('m-short-domain-tag').classList.toggle('hide', !pdom);
+		$('m-footer').textContent = pdom ? ('随时在手机浏览器输入 http://' + pdom + ' 查看节点、换绑或解绑') : '如需帮助，请联系管理员';
+
+		['m-card-bind', 'm-card-bound', 'm-card-unlicensed'].forEach(function (id) { $(id).classList.add('hide'); });
+		if (!DB.licensed) { $('m-card-unlicensed').classList.remove('hide'); return; }
+
+		var boundTok = null;
+		for (var i = 0; i < DB.tokens.length; i++) {
+			if (DB.tokens[i].state === 'bound' && DB.tokens[i].mac === SIM_PHONE.mac) { boundTok = DB.tokens[i]; break; }
+		}
+		var rmac = isRandomMac(SIM_PHONE.mac);
+
+		if (boundTok) {
+			var n = findNode(boundTok.node_id), d = (n && n.detour_id) ? findNode(n.detour_id) : null;
+			var h = (n && n.health) || {};
+			$('m-node-name').textContent = n ? n.name : boundTok.node_id;
+			$('m-d-code').textContent = boundTok.code;
+			$('m-d-type').textContent = d ? ('链式(' + d.name + ' → ' + n.protocol + ')') : (n ? n.protocol : '—');
+			$('m-d-device').textContent = boundTok.device_name || SIM_PHONE.hostname;
+			$('m-d-bound-at').textContent = fmtTime(boundTok.bound_at);
+			$('m-bound-random-mac').classList.toggle('hide', !rmac);
+			$('m-ip-value').textContent = h.exit_ip || '104.22.88.19';
+			$('m-ip-meta').textContent = [h.country, h.city, h.timezone, h.isp].filter(Boolean).join(' · ');
+
+			$('m-btn-self-unbind').classList.toggle('hide', set.self_unbind_mode === 'disabled');
+			$('m-unbind-pin-panel').classList.add('hide');
+			$('m-unbind-pin-label').textContent = set.self_unbind_pin ? '请输入管理员设置的解绑验证密码' : '请输入当前绑定的口令进行确认';
+			if (SIM_PHONE.qrCode && SIM_PHONE.qrCode !== boundTok.code) {
+				$('m-bound-qr-banner').textContent = '已扫码识别目标口令 ' + SIM_PHONE.qrCode + '，点击下方「立即秒切节点」即可一步切换！';
+				$('m-bound-qr-banner').classList.remove('hide');
+				$('m-switch-token').value = SIM_PHONE.qrCode;
+				$('m-switch-panel').classList.remove('hide');
+			} else {
+				$('m-bound-qr-banner').classList.add('hide');
+			}
+			$('m-card-bound').classList.remove('hide');
+		} else {
+			$('m-bind-off-tip').classList.toggle('hide', !!set.enabled);
+			$('m-bind-random-mac').classList.toggle('hide', !rmac);
+			if (SIM_PHONE.qrCode) {
+				$('m-token').value = SIM_PHONE.qrCode;
+				$('m-bind-qr-tip').textContent = '已通过扫码自动填入口令 ' + SIM_PHONE.qrCode + '，点击下方按钮立即绑定。';
+				$('m-bind-qr-tip').classList.remove('hide');
+			} else {
+				$('m-bind-qr-tip').classList.add('hide');
+			}
+			$('m-card-bind').classList.remove('hide');
+		}
+	}
+
+	function renderAll() {
+		S.status = buildStatusView();
+		S.nodes = buildNodesView();
+		S.bound = buildBoundView();
+		S.tokens = DB.tokens.map(function (t) { var n = findNode(t.node_id); return Object.assign({}, t, { node_name: n ? n.name : t.node_id }); });
+		S.settings = DB.settings;
+		S.subs = DB.subs;
+		renderHeader(); renderBound(); renderGenNodes(); renderTokens(); renderNodesAndSubs(); renderSettings(); renderLicense(); renderPhone();
+	}
+
+	/* ---------------- 后台交互动作（全部真实改变 DB 并同步右侧手机） ---------------- */
+	function doBindForDevice(code, mac, ip, hostname) {
+		if (!DB.licensed) return { ok: false, error: '系统未授权：请先导入有效授权码' };
+		code = String(code || '').replace(/\s+/g, '');
+		var tok = null;
+		for (var i = 0; i < DB.tokens.length; i++) if (DB.tokens[i].code === code) { tok = DB.tokens[i]; break; }
+		if (!tok) return { ok: false, error: '口令不存在，请检查后重试' };
+		if (tok.state === 'bound' && tok.mac !== mac) return { ok: false, error: '该口令已被另一台设备占用' };
+		var node = findNode(tok.node_id);
+		if (!node) return { ok: false, error: '该口令对应的节点已被删除' };
+		if (node.max_devices > 0) {
+			var usedByOthers = 0;
+			DB.tokens.forEach(function (x) { if (x.state === 'bound' && x.node_id === node.id && x.mac !== mac) usedByOthers++; });
+			if (usedByOthers >= node.max_devices) {
+				return { ok: false, error: '节点「' + node.name + '」已达并发上限（' + usedByOthers + '/' + node.max_devices + ' 台），请使用其他节点口令' };
+			}
+		}
+		DB.tokens.forEach(function (other) {
+			if (other.id !== tok.id && other.state === 'bound' && other.mac === mac) {
+				other.state = 'unused'; other.mac = null; other.ip = null; other.hostname = null; other.bound_at = 0;
+			}
+		});
+		tok.state = 'bound'; tok.mac = mac; tok.ip = ip; tok.hostname = hostname; tok.bound_at = Math.floor(Date.now() / 1000);
+		return { ok: true, token: tok, node: node };
+	}
+
+	function createTokensForNodes(nids, cnt) {
+		var created = [], used = {};
+		DB.tokens.forEach(function (t) { used[t.code] = true; });
+		nids.forEach(function (nid) {
+			if (!findNode(nid)) return;
+			for (var i = 0; i < cnt; i++) {
+				var c; do { c = String(Math.floor(100000 + Math.random() * 899999)); } while (used[c]);
+				used[c] = true;
+				var t = { id: 't' + Date.now() + Math.random().toString(36).slice(2, 6), code: c, node_id: nid, state: 'unused', mac: null, ip: null, hostname: null, device_name: '', bound_at: 0, created_at: Math.floor(Date.now() / 1000), validity_min: 0, expires_at: 0 };
+				DB.tokens.unshift(t); created.push(t);
+			}
+		});
+		return created;
+	}
+
+	$('btn-refresh').addEventListener('click', function () { renderAll(); toast('已刷新', 'ok'); });
+	$('btn-bluegreen').addEventListener('click', function () { triggerBlueGreen('手动热切'); });
+	$('btn-repair').addEventListener('click', function () { toast('规则与引擎已修复', 'ok'); });
+	$('btn-focus-phone').addEventListener('click', function () {
+		$('demo-stage').className = 'demo-stage';
+		$('view-split').classList.add('active'); $('view-admin').classList.remove('active'); $('view-phone').classList.remove('active');
+		document.querySelector('.demo-phone-pane').scrollIntoView({ behavior: 'smooth' });
+	});
+
+	['bound-search', 'bound-filter'].forEach(function (id) { $(id).addEventListener('input', renderBound); $(id).addEventListener('change', renderBound); });
+	$('gen-node-search').addEventListener('input', renderGenNodes);
+	['token-search', 'token-filter'].forEach(function (id) { $(id).addEventListener('input', renderTokens); $(id).addEventListener('change', renderTokens); });
+	['node-search', 'node-group-filter'].forEach(function (id) { $(id).addEventListener('input', renderNodesAndSubs); $(id).addEventListener('change', renderNodesAndSubs); });
+
+	// 绑定设备操作 + TikTok 体检弹窗
+	function openSelfcheck(mac, name) {
+		$('mc-title').textContent = 'TikTok 网络环境体检 · ' + (name || mac);
+		$('mc-body').innerHTML = '<p class="sub">正在通过活跃 sing-box 槽位复用探测出口 IP、TikTok 连通性与国内黑洞，约需 0.8 秒…</p>';
+		$('modal-check').classList.add('show');
+		setTimeout(function () {
+			var tok = null; DB.tokens.forEach(function (t) { if (t.state === 'bound' && t.mac === mac) tok = t; });
+			if (!tok) { $('mc-body').innerHTML = '<div class="alert err">未找到绑定设备</div>'; return; }
+			var n = findNode(tok.node_id), h = (n && n.health) || {}, sameDev = exitIpDeviceCount(h.exit_ip), rmac = isRandomMac(mac);
+			var checks = [
+				{ status: 'ok', label: 'Kill Switch / IPv6 防泄漏', detail: 'pw2t_fwd 已生效，断链不回落国内宽带且阻断 IPv6' },
+				{ status: 'ok', label: 'TikTok 连通性', detail: '连通正常（126ms）' },
+				{ status: 'ok', label: '出口 IP 稳定性', detail: '稳定（基准 ' + (h.exit_ip || '—') + '）' },
+				{ status: sameDev <= 1 ? 'ok' : 'warn', label: '同出口 IP 设备数', detail: '该出口 IP 当前挂载 ' + sameDev + ' 台设备' },
+				{ status: DB.settings.cn_block ? 'ok' : 'warn', label: '国内域名/IP 黑洞', detail: DB.settings.cn_block ? '实测已阻断 119.29.29.29' : '未开启' },
+				{ status: DB.settings.dns_guard ? 'ok' : 'warn', label: 'DNS 加固（防 DoT/DoH3/国内 DoH）', detail: DB.settings.dns_guard ? '已开启，强制走节点专属远端 IPv4 DNS' : '未开启' },
+				{ status: DB.settings.captive_guard ? 'ok' : 'warn', label: '防切 4G/5G 护航', detail: DB.settings.captive_guard ? '已开启，本地应答厂商联网探针，防自动切蜂窝' : '未开启' }
+			];
+			if (rmac) checks.push({ status: 'warn', label: '手机随机 MAC 风险', detail: '检测到随机 MAC（私有 Wi-Fi 地址），建议改为使用设备 MAC' });
+			var html = '<div class="kv">'
+				+ '<div class="k">绑定设备</div><div class="mono">' + esc(mac) + (rmac ? ' <span class="pill warn">随机MAC</span>' : '') + '</div>'
+				+ '<div class="k">当前节点</div><div><b>' + esc(n ? n.name : '') + '</b></div>'
+				+ '<div class="k">实际出口 IP</div><div><b class="mono" style="font-size:15px">' + esc(h.exit_ip || '—') + '</b> <span class="pill ok">稳定</span></div>'
+				+ '<div class="k">归属地 / 时区</div><div>' + esc([h.country, h.city, h.timezone].filter(Boolean).join(' · ')) + '</div>'
+				+ '<div class="k">ISP / ASN</div><div class="sub">' + esc([h.isp, h.asn].filter(Boolean).join(' · ')) + '</div>'
+				+ '</div><h3>防封体检项</h3>';
+			checks.forEach(function (c) {
+				var badge = c.status === 'ok' ? '<span class="pill ok">通过</span>' : '<span class="pill warn">注意</span>';
+				html += '<div class="check-item ' + c.status + '"><div><b>' + esc(c.label) + '</b><div class="sub">' + esc(c.detail) + '</div></div><div>' + badge + '</div></div>';
+			});
+			html += '<h3 style="margin-top:12px">手机侧配套建议</h3><div class="alert info">• 手机时区建议设为：' + esc(h.timezone || 'America/Los_Angeles') + '<br>• 务必拔出国内 SIM 卡（或开飞行模式仅开 Wi-Fi）、关闭 GPS 与 Wi-Fi/蓝牙扫描定位</div>';
+			$('mc-body').innerHTML = html;
+			advanceTourIf('selfcheck');
+		}, 550);
+	}
+	$('mc-close').addEventListener('click', function () { $('modal-check').classList.remove('show'); });
+	$('modal-check').addEventListener('click', function (ev) { if (ev.target === $('modal-check')) $('modal-check').classList.remove('show'); });
+
+	$('bound-tbody').addEventListener('click', function (ev) {
+		var el = ev.target;
+		if (el.classList.contains('act-check')) openSelfcheck(el.getAttribute('data-mac'), el.getAttribute('data-name'));
+		else if (el.classList.contains('act-unbind')) {
+			var id = el.getAttribute('data-id');
+			DB.tokens.forEach(function (t) { if (t.id === id) { t.state = 'unused'; t.mac = null; t.ip = null; t.bound_at = 0; } });
+			renderAll(); toast('已解绑（0 重载）', 'ok');
+		} else if (el.classList.contains('act-rename')) {
+			var id2 = el.getAttribute('data-id'), nm = window.prompt('输入设备自定义名称', el.getAttribute('data-cur') || '');
+			if (nm === null) return;
+			DB.tokens.forEach(function (t) { if (t.id === id2) t.device_name = nm.trim(); });
+			renderAll(); toast('已改名', 'ok');
+		}
+	});
+	$('btn-batch-unbind').addEventListener('click', function () {
+		var ids = selVals('bound'), map = {}; ids.forEach(function (x) { map[x] = true; });
+		DB.tokens.forEach(function (t) { if (map[t.id]) { t.state = 'unused'; t.mac = null; t.ip = null; t.bound_at = 0; } });
+		renderAll(); toast('已批量解绑 ' + ids.length + ' 台设备（0 重载）', 'ok');
+	});
+
+	// 口令生成、批量删除、二维码弹窗
+	$('btn-gen-tokens').addEventListener('click', function () {
+		var nids = selVals('gen');
+		if (!nids.length) { toast('请先勾选至少一个节点', 'err'); return; }
+		var cnt = parseInt($('gen-count').value, 10) || 1;
+		var created = createTokensForNodes(nids, cnt);
+		renderAll();
+		toast('已生成 ' + created.length + ' 个口令并预热节点池', 'ok');
+		advanceTourIf('gen_tokens');
+	});
+	$('btn-copy-unused').addEventListener('click', function () {
+		var lines = DB.tokens.filter(function (t) { return t.state === 'unused'; }).map(function (t) { var n = findNode(t.node_id); return t.code + ' # ' + (n ? n.name : t.node_id); });
+		copyText(lines.join('\n'), '已复制 ' + lines.length + ' 条未绑定口令');
+	});
+	$('btn-token-unbind').addEventListener('click', function () {
+		var map = {}; selVals('tokens').forEach(function (x) { map[x] = true; });
+		var n = 0; DB.tokens.forEach(function (t) { if (map[t.id] && t.state === 'bound') { t.state = 'unused'; t.mac = null; t.ip = null; n++; } });
+		renderAll(); toast('已解绑 ' + n + ' 条（0 重载）', 'ok');
+	});
+	$('btn-token-delete').addEventListener('click', function () {
+		var map = {}, before = DB.tokens.length; selVals('tokens').forEach(function (x) { map[x] = true; });
+		DB.tokens = DB.tokens.filter(function (t) { return !map[t.id]; });
+		renderAll(); toast('已批量删除 ' + (before - DB.tokens.length) + ' 条口令', 'ok');
+	});
+
+	var qrCtx = { code: '', node: '', mode: 'short' };
+	function renderQrModal() {
+		var pdom = DB.settings.portal_domain || '';
+		$('qr-mode-short').style.display = pdom ? '' : 'none';
+		$('qr-mode-short').textContent = '短域名码（' + pdom + '）';
+		if (qrCtx.mode === 'short' && !pdom) qrCtx.mode = 'ip';
+		var url = (qrCtx.mode === 'short' && pdom) ? ('http://' + pdom + '/?code=' + qrCtx.code) : ('http://' + DB.settings.lan_ip + '/pw2token/?code=' + qrCtx.code);
+		$('qr-code-text').textContent = qrCtx.code;
+		$('qr-node-text').textContent = '目标节点：' + qrCtx.node;
+		$('qr-url-text').textContent = url;
+		$('qr-mode-ip').style.borderColor = qrCtx.mode === 'ip' ? '#2563eb' : '';
+		$('qr-mode-short').style.borderColor = qrCtx.mode === 'short' ? '#2563eb' : '';
+		$('qr-svg-wrap').innerHTML = window.PW2QR.toSVG(url, 200);
+	}
+	$('token-tbody').addEventListener('click', function (ev) {
+		var el = ev.target;
+		if (el.classList.contains('act-token-qr')) {
+			qrCtx.code = el.getAttribute('data-code'); qrCtx.node = el.getAttribute('data-node'); qrCtx.mode = DB.settings.portal_domain ? 'short' : 'ip';
+			renderQrModal(); $('modal-qr').classList.add('show');
+			advanceTourIf('open_qr');
+		}
+	});
+	$('qr-close').addEventListener('click', function () { $('modal-qr').classList.remove('show'); });
+	$('modal-qr').addEventListener('click', function (ev) { if (ev.target === $('modal-qr')) $('modal-qr').classList.remove('show'); });
+	$('qr-mode-ip').addEventListener('click', function () { qrCtx.mode = 'ip'; renderQrModal(); });
+	$('qr-mode-short').addEventListener('click', function () { qrCtx.mode = 'short'; renderQrModal(); });
+	$('qr-copy-url').addEventListener('click', function () { copyText($('qr-url-text').textContent, '扫码链接已复制'); });
+	$('qr-sim-scan').addEventListener('click', function () {
+		$('modal-qr').classList.remove('show');
+		triggerPhoneQrScan(qrCtx.code);
+	});
+
+	// 批量导入节点 + 中转链式
+	$('btn-bulk-import').addEventListener('click', function () {
+		var lines = ($('bulk-node-text').value || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+		if (!lines.length) { toast('请先输入节点文本', 'err'); return; }
+		var detour = $('bulk-detour').value || '', grp = $('bulk-group').value || '静态住宅落地';
+		var maxD = parseInt($('bulk-max-dev').value, 10) || 0, um = $('bulk-udp-mode').value || 'auto';
+		var genCnt = parseInt($('bulk-gen-cnt').value, 10) || 0, addedIds = [];
+		lines.forEach(function (line, idx) {
+			var parts = line.split('#'), remark = parts[1] || ('导入住宅-' + (idx + 1));
+			var host = (parts[0].split(':')[0] || '38.145.102.99').replace(/^.*@/, ''), port = parseInt(parts[0].split(':')[1], 10) || 1080;
+			var nid = 'n_' + Date.now() + '_' + idx;
+			DB.nodes.push({
+				id: nid, name: remark, group: grp, protocol: line.indexOf('hysteria2://') === 0 ? 'hysteria2' : 'socks',
+				server: host, port: port, detour_id: detour, max_devices: maxD, udp_mode: um,
+				health: { alive: true, exit_ip: host, country: remark.indexOf('英') >= 0 ? '英国' : '美国', city: remark.indexOf('英') >= 0 ? '伦敦' : '洛杉矶', timezone: remark.indexOf('英') >= 0 ? 'Europe/London' : 'America/Los_Angeles', isp: 'Static ISP', asn: 'AS174', rtt_ms: 138 }
+			});
+			addedIds.push(nid);
+		});
+		if (genCnt > 0) createTokensForNodes(addedIds, genCnt);
+		triggerBlueGreen('成功导入 ' + addedIds.length + ' 个链式节点' + (genCnt > 0 ? ('并生成 ' + (addedIds.length * genCnt) + ' 个口令') : ''));
+		advanceTourIf('bulk_import');
+	});
+
+	$('btn-sub-add').addEventListener('click', function () {
+		var nm = ($('sub-name').value || '').trim() || '新机场订阅', u = ($('sub-url').value || '').trim() || 'https://sub.example.com';
+		DB.subs.push({ id: 'sub_' + Date.now(), name: nm, url: u, node_count: 1, updated_at: Math.floor(Date.now() / 1000) });
+		$('sub-name').value = ''; $('sub-url').value = '';
+		renderAll(); toast('订阅已添加', 'ok');
+	});
+	$('sub-tbody').addEventListener('click', function (ev) {
+		var el = ev.target, id = el.getAttribute('data-id');
+		if (el.classList.contains('act-sub-sync')) { DB.subs.forEach(function (s) { if (s.id === id) s.updated_at = Math.floor(Date.now() / 1000); }); renderAll(); toast('订阅已刷新', 'ok'); }
+		else if (el.classList.contains('act-sub-del')) { DB.subs = DB.subs.filter(function (s) { return s.id !== id; }); renderAll(); toast('已删除订阅', 'ok'); }
+	});
+	$('btn-batch-chain').addEventListener('click', function () {
+		var map = {}, d = $('batch-chain-detour').value, maxS = $('batch-chain-max').value.trim(), um = $('batch-chain-udp').value;
+		selVals('nodes').forEach(function (x) { map[x] = true; });
+		DB.nodes.forEach(function (n) {
+			if (!map[n.id]) return;
+			n.detour_id = d; if (maxS !== '') n.max_devices = parseInt(maxS, 10) || 0; if (um) n.udp_mode = um;
+		});
+		triggerBlueGreen('批量修改链式/限额');
+	});
+	$('btn-node-delete').addEventListener('click', function () {
+		var map = {}; selVals('nodes').forEach(function (x) { map[x] = true; });
+		DB.nodes = DB.nodes.filter(function (n) { return !map[n.id]; });
+		DB.tokens = DB.tokens.filter(function (t) { return !map[t.node_id]; });
+		triggerBlueGreen('已删除选中节点');
+	});
+	$('node-tbody').addEventListener('click', function (ev) {
+		var el = ev.target;
+		if (el.classList.contains('act-probe-node')) {
+			var n = findNode(el.getAttribute('data-id'));
+			if (n) toast('测速完成 · 落地 IP: ' + n.health.exit_ip + ' (' + n.health.country + ' ' + n.health.rtt_ms + 'ms)', 'ok');
+		} else if (el.classList.contains('act-unbind-node')) {
+			var nid = el.getAttribute('data-id'), nname = el.getAttribute('data-name'), c = 0;
+			DB.tokens.forEach(function (t) { if (t.state === 'bound' && t.node_id === nid) { t.state = 'unused'; t.mac = null; t.ip = null; t.bound_at = 0; c++; } });
+			renderAll(); toast('已 0 重载清空「' + nname + '」下 ' + c + ' 台设备', 'ok');
+			advanceTourIf('unbind_node');
+		}
+	});
+
+	// 设置保存 & 授权
+	$('btn-save-settings').addEventListener('click', function () {
+		DB.settings.enabled = $('set-enabled').value === '1';
+		DB.settings.cn_block = $('set-cn-block').value === '1';
+		DB.settings.tiktok_guard = $('set-tiktok-guard').value === '1';
+		DB.settings.captive_guard = $('set-captive-guard').value === '1';
+		DB.settings.dns_guard = $('set-dns-guard').value === '1';
+		DB.settings.block_webrtc = $('set-block-webrtc').value === '1';
+		DB.settings.block_supl = $('set-block-supl').value === '1';
+		DB.settings.portal_domain = ($('set-portal-domain').value || '').trim().toLowerCase();
+		DB.settings.self_unbind_mode = $('set-self-unbind-mode').value;
+		DB.settings.self_unbind_pin = ($('set-self-unbind-pin').value || '').trim();
+		DB.settings.portal_title = $('set-portal-title').value;
+		DB.settings.portal_desc = $('set-portal-desc').value;
+		triggerBlueGreen('设置已保存并同步右侧手机策略');
+	});
+	$('btn-redetect-lan').addEventListener('click', function () { toast('已探测 LAN: 192.168.10.0/24', 'ok'); });
+	$('btn-copy-device').addEventListener('click', function () { copyText(DB.license.devicePretty, '设备码已复制'); });
+	$('btn-demo-fill-lic').addEventListener('click', function () { $('lic-input').value = 'SG1.eyJ2IjoxLCJkZXYiOiI5NDQyNkZEMTE1NTM1M0E0MzkyNkMzRkEiLCJjdXN0b21lciI6IjYwIiwic2VxIjoxOH0.DEMO_ED25519_SIG'; });
+	$('btn-lic-activate').addEventListener('click', function () {
+		if (($('lic-input').value || '').indexOf('SG1.') !== 0) { toast('请输入以 SG1. 开头的授权码', 'err'); return; }
+		DB.licensed = true; DB.license.active = true; DB.license.reasonText = '已授权'; $('lic-input').value = '';
+		renderAll(); toast('授权导入成功，已秒级解锁全部功能', 'ok');
+	});
+	$('btn-demo-revoke-lic').addEventListener('click', function () {
+		DB.licensed = false; DB.license.active = false; DB.license.reasonText = '授权已过期（演示锁定态）';
+		renderAll(); toast('已切换为未授权锁定态，请看右侧手机画面变化', 'err');
+	});
+
+	/* ---------------- 右侧手机端交互事件 ---------------- */
+	function triggerPhoneQrScan(code) {
+		SIM_PHONE.qrCode = code;
+		$('m-url-bar').value = 'http://' + (DB.settings.portal_domain || DB.settings.lan_ip) + '/?code=' + code;
+		renderPhone();
+		toast('右侧手机已扫码识别口令 ' + code, 'ok');
+		advanceTourIf('phone_qr');
+	}
+	$('chip-open-short').addEventListener('click', function () {
+		SIM_PHONE.qrCode = '';
+		$('m-url-bar').value = 'http://' + (DB.settings.portal_domain || DB.settings.lan_ip);
+		renderPhone();
+		toast('手机浏览器已直达 ' + $('m-url-bar').value, 'ok');
+	});
+	$('chip-scan-qr').addEventListener('click', function () {
+		var u = DB.tokens.find(function (t) { return t.state === 'unused'; });
+		triggerPhoneQrScan(u ? u.code : '407965');
+	});
+	$('chip-toggle-rmac').addEventListener('click', function () {
+		SIM_PHONE.mac = (SIM_PHONE.mac === '0e:6c:66:82:d2:75') ? '04:6c:66:82:d2:75' : '0e:6c:66:82:d2:75';
+		DB.tokens.forEach(function (t) {
+			if (t.state === 'bound' && (t.mac === '0e:6c:66:82:d2:75' || t.mac === '04:6c:66:82:d2:75')) t.mac = SIM_PHONE.mac;
+		});
+		renderAll();
+		toast(isRandomMac(SIM_PHONE.mac) ? '已切为随机 MAC（手机端和后台同时告警）' : '已切为固定设备 MAC', 'ok');
+	});
+	$('m-url-go').addEventListener('click', function () {
+		var v = $('m-url-bar').value || '', m = v.match(/[?&]code=([A-Za-z0-9]+)/);
+		SIM_PHONE.qrCode = m ? m[1] : '';
+		renderPhone();
+	});
+
+	$('m-bind-form').addEventListener('submit', function (ev) {
+		ev.preventDefault();
+		var r = doBindForDevice($('m-token').value, SIM_PHONE.mac, SIM_PHONE.ip, SIM_PHONE.hostname);
+		if (!r.ok) { $('m-msg').textContent = r.error; $('m-msg').className = 'pmsg'; return; }
+		SIM_PHONE.qrCode = '';
+		$('m-msg').textContent = '';
+		renderAll();
+		$('m-bound-msg').textContent = '✓ 绑定成功（0 重载秒生效，后台列表已同步更新）';
+		$('m-bound-msg').className = 'pmsg ok';
+		advanceTourIf('phone_bind');
+	});
+	$('m-btn-ip-retry').addEventListener('click', function () {
+		$('m-ip-value').textContent = '正在探测…'; $('m-ip-value').className = 'ip-value detecting';
+		setTimeout(function () { $('m-ip-value').className = 'ip-value'; renderPhone(); }, 350);
+	});
+	$('m-btn-toggle-switch').addEventListener('click', function () {
+		$('m-unbind-pin-panel').classList.add('hide');
+		$('m-switch-panel').classList.toggle('hide');
+	});
+	$('m-btn-cancel-switch').addEventListener('click', function () { $('m-switch-panel').classList.add('hide'); });
+	$('m-btn-do-switch').addEventListener('click', function () {
+		var r = doBindForDevice($('m-switch-token').value, SIM_PHONE.mac, SIM_PHONE.ip, SIM_PHONE.hostname);
+		if (!r.ok) { $('m-bound-msg').textContent = r.error; $('m-bound-msg').className = 'pmsg'; return; }
+		SIM_PHONE.qrCode = '';
+		$('m-switch-token').value = ''; $('m-switch-panel').classList.add('hide');
+		renderAll();
+		$('m-bound-msg').textContent = '✓ 已 1 步秒切到新节点：' + r.node.name;
+		$('m-bound-msg').className = 'pmsg ok';
+	});
+	function execPhoneSelfUnbind(pin) {
+		var mode = DB.settings.self_unbind_mode;
+		if (mode === 'disabled') { $('m-bound-msg').textContent = '管理员已关闭手机端自助解绑'; $('m-bound-msg').className = 'pmsg'; return; }
+		var boundTok = DB.tokens.find(function (t) { return t.state === 'bound' && t.mac === SIM_PHONE.mac; });
+		if (!boundTok) return;
+		if (mode === 'pin') {
+			var expected = DB.settings.self_unbind_pin || boundTok.code;
+			if (String(pin || '').trim() !== expected) {
+				$('m-bound-msg').textContent = DB.settings.self_unbind_pin ? ('解绑验证密码不正确（演示密码 ' + DB.settings.self_unbind_pin + '）') : '请输入当前绑定的口令确认';
+				$('m-bound-msg').className = 'pmsg';
+				return;
+			}
+		}
+		boundTok.state = 'unused'; boundTok.mac = null; boundTok.ip = null; boundTok.bound_at = 0;
+		SIM_PHONE.qrCode = '';
+		renderAll();
+		$('m-msg').textContent = '✓ 本机已成功解绑，可随时输入新口令（后台已同步释放）';
+		$('m-msg').className = 'pmsg ok';
+		advanceTourIf('phone_unbind');
+	}
+	$('m-btn-self-unbind').addEventListener('click', function () {
+		$('m-switch-panel').classList.add('hide');
+		if (DB.settings.self_unbind_mode === 'pin') { $('m-unbind-pin-panel').classList.remove('hide'); return; }
+		execPhoneSelfUnbind('');
+	});
+	$('m-btn-cancel-pin-unbind').addEventListener('click', function () { $('m-unbind-pin-panel').classList.add('hide'); });
+	$('m-btn-confirm-pin-unbind').addEventListener('click', function () { execPhoneSelfUnbind($('m-unbind-pin').value); $('m-unbind-pin').value = ''; });
+
+	/* ---------------- 视图切换 + 重置 + 聚光灯分步引导 + 随步语音 ---------------- */
+	function setStageMode(mode, activeBtnId) {
+		$('demo-stage').className = 'demo-stage' + (mode ? ' ' + mode : '');
+		['view-split', 'view-admin', 'view-phone'].forEach(function (id) { $(id).classList.toggle('active', id === activeBtnId); });
+	}
+	$('view-split').addEventListener('click', function () { setStageMode('', 'view-split'); });
+	$('view-admin').addEventListener('click', function () { setStageMode('mode-admin', 'view-admin'); });
+	$('view-phone').addEventListener('click', function () { setStageMode('mode-phone', 'view-phone'); });
+
+	var voiceOn = false;
+	var synth = window.speechSynthesis || null;
+	function speakText(text) {
+		if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return;
+		try {
+			synth.cancel();
+			var u = new SpeechSynthesisUtterance(text);
+			u.lang = 'zh-CN'; u.rate = 1.05;
+			var vs = synth.getVoices() || [];
+			for (var i = 0; i < vs.length; i++) if ((vs[i].lang || '').toLowerCase().indexOf('zh') === 0) { u.voice = vs[i]; break; }
+			synth.speak(u);
+		} catch (e) {}
+	}
+	$('btn-voice-toggle').addEventListener('click', function () {
+		voiceOn = !voiceOn;
+		$('btn-voice-toggle').textContent = voiceOn ? '🔊 随步语音：开' : '🔊 随步语音：关';
+		$('btn-voice-toggle').classList.toggle('voice-on', voiceOn);
+		if (!voiceOn && synth) try { synth.cancel(); } catch (e) {}
+		if (voiceOn && tourActive) speakText(TOUR_STEPS[tourIdx].speech);
+	});
+
+	var TOUR_STEPS = [
+		{
+			tab: 'bound', target: 'badges', trigger: '',
+			title: '认识全局状态栏 & 蓝绿 0 毫秒零中断',
+			desc: '顶部徽章实时显示 sing-box 活跃槽位、Kill Switch 防漏、防切 4G/5G、DNS 加固与并发容量。试着点「蓝绿热切重载」观察槽位 A/B 平滑切换。',
+			speech: '第一步，顶部状态栏实时监控活跃槽位、防漏规则与设备数。日常绑机和解绑完全不重启内核。'
+		},
+		{
+			tab: 'nodes', target: 'btn-bulk-import', trigger: 'bulk_import',
+			title: '批量导入静态住宅 IP 并组装中转链式',
+			desc: '我们已经帮你填好了两条静态住宅代理并选好「香港主力中转」。直接点一下高亮的「批量导入并热加载」按钮体验一键链式组装！',
+			speech: '第二步，在节点与链式代理页，可直接批量粘贴住宅 IP，自动挂到中转节点后面并生成口令。'
+		},
+		{
+			tab: 'tokens', target: 'btn-gen-tokens', trigger: 'gen_tokens',
+			title: '勾选节点生成口令，或直接点口令「二维码」',
+			desc: '你可以在上方勾选节点点击「为选中节点生成口令」，也可以直接点击下方任意口令右侧的「二维码」按钮，弹出离线扫码图。',
+			speech: '第三步，在口令管理页可以批量生成口令，每个口令右侧都能生成离线二维码供手机扫码。'
+		},
+		{
+			tab: 'bound', target: 'm-btn-bind', trigger: 'phone_bind',
+			title: '在右侧手机门户 c.cc 输口令 / 扫码绑定',
+			desc: '看右侧模拟手机：输入短域名 c.cc 即可直达门户！口令已默认填入 407965（或点上方「模拟扫码」），点击右侧「验证并秒速绑定」看左侧列表立刻同步新增。',
+			speech: '第四步，手机连 Wi-Fi 后浏览器输 c 点 cc 即可秒绑。绑定后右侧手机立刻显示海外落地 IP，左侧后台同步出现设备。'
+		},
+		{
+			tab: 'bound', target: 'bound-tbody', trigger: 'selfcheck',
+			title: '一键「TikTok 体检」查风险与撞 IP',
+			desc: '点击任意设备右侧的蓝色「TikTok 体检」按钮，体验 0 额外进程实测出口 IP、国内黑洞、同 IP 复用数与随机 MAC 风险提示。',
+			speech: '第五步，点击任意已绑定设备右侧的 TikTok 体检，可以一键排查 IP 漂移、国内黑洞和同 IP 设备数。'
+		},
+		{
+			tab: 'settings', target: 'set-self-unbind-mode', trigger: 'phone_unbind',
+			title: '体验手机端「1步换节点」与「自助解绑策略」',
+			desc: '可在「TikTok 防封与设置」把「手机自助解绑策略」改为“直接允许 / 需 PIN 8888 / 禁止”并保存，再到右侧手机点「解绑本机」或「切换口令」看实时联动！',
+			speech: '第六步，在设置页可以控制手机端是否允许自助解绑，改完策略后右侧手机画面会立刻同步改变。'
+		},
+		{
+			tab: 'nodes', target: 'node-tbody', trigger: 'unbind_node',
+			title: '整节点「清空绑定(N)」& 授权激活演示',
+			desc: '当某个节点需要下架时，在节点行右侧点击红色「清空绑定(N)」即可 0 重载一次清空该节点下的全部手机；在「授权」页可体验 SG1 授权锁定与一键激活。',
+			speech: '最后一步，节点页支持一键清空整节点下的全部绑定设备，也可以到授权页体验 SG1 授权控制。'
+		}
+	];
+	var tourActive = true, tourIdx = 0;
+
+	function clearSpot() {
+		document.querySelectorAll('.tour-spot').forEach(function (el) { el.classList.remove('tour-spot'); });
+	}
+	function applyTourStep() {
+		clearSpot();
+		$('tour-dock').classList.toggle('hide', !tourActive);
+		$('btn-tour-toggle').textContent = tourActive ? '🧭 新手引导：开启中' : '🧭 新手引导：已关闭';
+		$('btn-tour-toggle').classList.toggle('active', tourActive);
+		if (!tourActive) return;
+
+		var s = TOUR_STEPS[tourIdx];
+		activateTab(s.tab);
+		$('tour-step-badge').textContent = '互动引导 ' + (tourIdx + 1) + ' / ' + TOUR_STEPS.length;
+		$('tour-title').textContent = s.title;
+		$('tour-desc').textContent = s.desc;
+		$('tour-prev').disabled = (tourIdx === 0);
+		$('tour-next').textContent = (tourIdx === TOUR_STEPS.length - 1) ? '完成自由试玩 ✓' : '下一步 →';
+		var tgt = $(s.target);
+		if (tgt) {
+			tgt.classList.add('tour-spot');
+			try { tgt.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+		}
+		if (voiceOn) speakText(s.speech);
+	}
+	function advanceTourIf(trig) {
+		if (!tourActive) return;
+		var s = TOUR_STEPS[tourIdx];
+		if (s && s.trigger === trig && tourIdx < TOUR_STEPS.length - 1) {
+			tourIdx++;
+			setTimeout(applyTourStep, 600);
+		}
+	}
+
+	$('tour-prev').addEventListener('click', function () { if (tourIdx > 0) { tourIdx--; applyTourStep(); } });
+	$('tour-next').addEventListener('click', function () {
+		if (tourIdx < TOUR_STEPS.length - 1) { tourIdx++; applyTourStep(); }
+		else { tourActive = false; applyTourStep(); toast('已完成全部引导，现在可以自由试玩任意功能', 'ok'); }
+	});
+	$('tour-close').addEventListener('click', function () { tourActive = false; applyTourStep(); });
+	$('btn-tour-toggle').addEventListener('click', function () { tourActive = !tourActive; if (tourActive && tourIdx >= TOUR_STEPS.length) tourIdx = 0; applyTourStep(); });
+	$('tour-say-btn').addEventListener('click', function () { if (tourActive) speakText(TOUR_STEPS[tourIdx].speech); });
+	$('btn-reset-demo').addEventListener('click', function () {
+		seedDemoData(); renderAll(); tourIdx = 0; tourActive = true; applyTourStep();
+		toast('演示数据已恢复到初始状态', 'ok');
+	});
+
+	seedDemoData();
+	renderAll();
+	applyTourStep();
+})();
+</script>
+</body>
+</html>

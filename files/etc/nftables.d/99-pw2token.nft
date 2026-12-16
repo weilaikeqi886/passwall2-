@@ -1,60 +1,79 @@
-# PassWall2 口令器 —— 强制门户 / 绑定放行规则
+# PW2 口令器 V3 —— 强制门户 / 出口 Kill Switch / 全协议 DNS 加固 / TikTok 防泄漏规则
 # 本文件由 fw4 在 `table inet fw4` 内部加载（/etc/nftables.d/*.nft）
-# 集合内容由 /usr/share/pw2token/pw2token 守护进程动态维护，不要手工写元素。
+# 蓝绿 TPROXY 转发由独立的 `table inet pw2t_tp` 动态维护，不依赖 fw4 重载。
 #
-# 逻辑：
-#   1. 只处理从 LAN 接口进来的流量；
-#   2. 白名单 / 已绑定 MAC 直接放行（交给 fw4 与 PassWall2 处理）；
-#      例外：已绑定 MAC 发往国内 IP 的 ICMP 在放行前被 cn_nets 兜底丢弃
-#      （ICMP 不经过 PassWall2 代理，只能由本规则阻断）；
-#   3. 可选「阻断 WebRTC/STUN 泄漏」：丢弃 LAN 设备发往常见 STUN/TURN UDP 端口的
-#      流量（默认关闭；放在白名单放行之后、已绑定放行之前，已绑定/未绑定设备同时覆盖）；
-#   4. enforce_nets 为空（门户关闭）时全部放行；
-#   5. 未绑定设备只允许：DHCP、路由器 DNS、路由器门户 80/443、LAN 内互访；
-#      出网 TCP 80 放行以便被 nat 链重定向到本机门户服务（127.0.0.1:2080）；
-#   6. 重定向服务统一返回 302 到口令页（text/html），避免安卓把响应当文件下载。
-#
-# pw2t_cn_nets 由 /usr/share/pw2token/cnlist.sh 按 settings.cn_block 动态维护：
-#   cn_block=true  -> 灌入中国国内 IPv4 CIDR（默认开启，ICMP 国内阻断）
-#   cn_block=false -> 清空集合（空集合不匹配任何流量 -> ICMP 放行）
-#
-# pw2t_webrtc_ports 由 pw2token.lua 的 build_nft_batch 按 settings.block_webrtc 维护：
-#   block_webrtc=true  -> 灌入常见 STUN/TURN UDP 端口（3478-3480、5349、19302-19303）
-#   block_webrtc=false -> 清空集合（默认；空集合不匹配任何流量 -> 规则不生效）
+# 命名计数器：
+#   pw2t_ctr_cn_icmp   已绑定设备国内 ICMP 阻断计数
+#   pw2t_ctr_dnsguard  已绑定设备 DoT/DoH/DoH3/国内DoH 阻断计数
+#   pw2t_ctr_guard     已绑定非直连设备漏网直连/IPv6 Kill Switch 阻断计数
+#   pw2t_ctr_supl      已绑定设备 A-GPS SUPL (7275) 阻断计数
 
-set pw2t_bound_macs { type ether_addr; }
-set pw2t_bound_ips { type ipv4_addr; }
-set pw2t_allow_macs { type ether_addr; }
-set pw2t_enforce_nets { type ipv4_addr; flags interval; }
-set pw2t_router_ips { type ipv4_addr; }
-set pw2t_lan_nets { type ipv4_addr; flags interval; }
-set pw2t_lan_ifs { type ifname; }
-# 中国国内 IPv4 CIDR 集合（ICMP 兜底阻断用）。空集合时不匹配任何流量。
-set pw2t_cn_nets { type ipv4_addr; flags interval; }
-# 可选 WebRTC/STUN 泄漏阻断端口集合（STUN/TURN 常用 UDP 端口）。
-# 空集合时不匹配任何流量（开关关闭时即为此状态）。
-set pw2t_webrtc_ports { type inet_service; flags interval; }
+set pw2t_bound_macs    { type ether_addr; }
+set pw2t_bound_ips     { type ipv4_addr; }
+set pw2t_direct_macs   { type ether_addr; }
+set pw2t_allow_macs    { type ether_addr; }
+set pw2t_enforce_nets  { type ipv4_addr; flags interval; }
+set pw2t_router_ips    { type ipv4_addr; }
+set pw2t_lan_nets      { type ipv4_addr; flags interval; }
+set pw2t_lan_ifs       { type ifname; }
+set pw2t_cn_nets       { type ipv4_addr; flags interval; }
+set pw2t_webrtc_ports  { type inet_service; flags interval; }
+set pw2t_dnsguard_macs { type ether_addr; }
+set pw2t_supl_macs     { type ether_addr; }
+
+# 常见国际 + 国内公共 DoH/DoT 解析器 IPv4（不随开关 flush）
+set pw2t_doh_ips { type ipv4_addr; flags interval; elements = {
+	8.8.8.8, 8.8.4.4,
+	1.1.1.1, 1.0.0.1,
+	9.9.9.9, 149.112.112.112,
+	208.67.222.222, 208.67.220.220,
+	94.140.14.14, 94.140.15.15,
+	45.90.28.0/24, 45.90.30.0/24,
+	223.5.5.5, 223.6.6.6,
+	119.29.29.29, 119.28.28.28,
+	1.12.12.12, 120.53.53.53,
+	114.114.114.114, 114.114.115.115,
+	180.76.76.76
+} }
+
+counter pw2t_ctr_cn_icmp  { }
+counter pw2t_ctr_dnsguard { }
+counter pw2t_ctr_guard    { }
+counter pw2t_ctr_supl     { }
 
 chain pw2t_pre {
 	type filter hook prerouting priority raw; policy accept;
 
 	iifname != @pw2t_lan_ifs return
+	# 门户短域名（如 c.cc -> 198.18.0.205）的 HTTPS 443 立刻 TCP RST，促使浏览器毫秒级回落 HTTP 打开门户
+	meta nfproto ipv4 ip daddr 198.18.0.205 tcp dport 443 reject with tcp reset
 	ether saddr @pw2t_allow_macs return
-	# 可选「阻断 WebRTC/STUN 泄漏」（默认关闭）：
-	#   - 白名单设备已在上一行豁免；
-	#   - 本规则位于「已绑定 MAC 放行」之前，因此未绑定与已绑定设备都会被覆盖；
-	#   - udp dport 不限定 nfproto，同时匹配 IPv4/IPv6；集合为空时不匹配任何流量。
-	#   仅阻断常见 STUN/TURN UDP 端口，不影响 TCP/HTTP/QUIC，也不能防 mDNS/局域网候选。
-	iifname @pw2t_lan_ifs udp dport @pw2t_webrtc_ports counter drop
-	# 已绑定设备的 IPv4 ICMP：目的地址命中国内 CIDR 集合 -> 丢弃（计数便于验证）
-	# 说明：ICMP 不走 PassWall2 的 TCP/UDP 代理，开启「阻断国内域名/IP」时
-	#       仅靠 PassWall2 无法拦住绑定设备的 `ping 国内 IP`，这里用 nftables 兜底。
-	#       cn_block=false 时 cnlist.sh 会清空该集合，规则自然不生效。
+
+	# 1) 可选：WebRTC/STUN 常见 UDP 端口阻断（覆盖 IPv4/IPv6）
+	udp dport @pw2t_webrtc_ports counter drop
+
+	# 2) 已绑定设备国内 IPv4 ICMP 阻断（cn_block=true 时由 cnlist.sh 灌入集合）
 	ether saddr @pw2t_bound_macs meta nfproto ipv4 meta l4proto icmp \
-		ip daddr @pw2t_cn_nets counter drop
+		ip daddr @pw2t_cn_nets counter name pw2t_ctr_cn_icmp drop
+
+	# 3) 全协议 DNS 加固（同时拦截 IPv4/IPv6 DoT 853 与 TCP+UDP 443 DoH/DoH3 含国内 DoH）
+	ether saddr @pw2t_dnsguard_macs tcp dport 853 counter name pw2t_ctr_dnsguard drop
+	ether saddr @pw2t_dnsguard_macs udp dport 853 counter name pw2t_ctr_dnsguard drop
+	ether saddr @pw2t_dnsguard_macs meta nfproto ipv4 tcp dport 443 ip daddr @pw2t_doh_ips \
+		counter name pw2t_ctr_dnsguard drop
+	ether saddr @pw2t_dnsguard_macs meta nfproto ipv4 udp dport 443 ip daddr @pw2t_doh_ips \
+		counter name pw2t_ctr_dnsguard drop
+
+	# 4) 可选：A-GPS SUPL (TCP 7275) 辅助定位阻断
+	ether saddr @pw2t_supl_macs tcp dport 7275 counter name pw2t_ctr_supl drop
+
+	# 5) 已绑定设备直接放行，进入独立 pw2t_tp 蓝绿 TPROXY 表（或 _direct 直连）
 	ether saddr @pw2t_bound_macs return
+
+	# 6) 门户关闭时（enforce_nets 为空）全部放行
 	ip saddr != @pw2t_enforce_nets return
 
+	# 7) 未绑定设备最小放行集（DHCP / 路由器 DNS / 门户页 / LAN / TCP 80 供重定向）
 	meta nfproto ipv4 udp dport 67 return
 	meta nfproto ipv4 ip daddr @pw2t_router_ips udp dport 53 return
 	meta nfproto ipv4 ip daddr @pw2t_router_ips tcp dport 53 return
@@ -70,8 +89,39 @@ chain pw2t_pre {
 	counter drop
 }
 
+# V3 Fail-Closed 出口 Kill Switch + IPv6 转发阻断：
+# 正常代理流量在 pw2t_tp prerouting 即被 TPROXY 到本地 sing-box，不进入 forward；
+# 任何试图绕过代理直连 WAN 的已绑定非直连设备流量（含引擎故障/IPv6/直连漏网）一律丢弃！
+chain pw2t_fwd {
+	type filter hook forward priority 10; policy accept;
+
+	iifname != @pw2t_lan_ifs return
+	# 门户短域名（如 c.cc -> 198.18.0.205）的 HTTPS 443 立刻 TCP RST，促使浏览器毫秒级回落 HTTP 打开门户
+	meta nfproto ipv4 ip daddr 198.18.0.205 tcp dport 443 reject with tcp reset
+	ether saddr @pw2t_allow_macs return
+	ether saddr @pw2t_direct_macs return
+	ether saddr != @pw2t_bound_macs return
+
+	# IPv4 本地目标豁免
+	meta nfproto ipv4 ip daddr @pw2t_lan_nets return
+	meta nfproto ipv4 ip daddr @pw2t_router_ips return
+	meta nfproto ipv4 ip daddr 224.0.0.0/4 return
+	meta nfproto ipv4 ip daddr 255.255.255.255 return
+
+	# IPv6 本地链路/ULA/组播豁免；其余公网 IPv6 转发全部丢弃防泄漏
+	meta nfproto ipv6 ip6 daddr fe80::/10 return
+	meta nfproto ipv6 ip6 daddr fc00::/7 return
+	meta nfproto ipv6 ip6 daddr ff00::/8 return
+
+	counter name pw2t_ctr_guard drop
+}
+
+# 未绑定设备 HTTP 80 及内置门户短域名 (198.18.0.205:80) 重定向到本机门户 302 服务 (:2080)
 chain pw2t_redir {
 	type nat hook prerouting priority dstnat - 5; policy accept;
+
+	# 内置短域名（默认 c.cc -> 198.18.0.205）：无论是否绑定、是否白名单、是否开启门户，均 1 秒直达门户页
+	iifname @pw2t_lan_ifs ip daddr 198.18.0.205 tcp dport 80 redirect to :2080
 
 	iifname @pw2t_lan_ifs ip saddr @pw2t_enforce_nets \
 		ether saddr != @pw2t_bound_macs ether saddr != @pw2t_allow_macs \

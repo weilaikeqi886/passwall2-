@@ -1,5 +1,5 @@
 #!/bin/sh
-# LAN 接口 up 时重新应用门户规则（fw4 重载后集合会被清空）
+# LAN 接口 up 时重新应用门户与蓝绿 TPROXY 规则（fw4 重载后集合会被清空）
 [ "$ACTION" = "ifup" ] || exit 0
 case "$INTERFACE" in
 	lan)

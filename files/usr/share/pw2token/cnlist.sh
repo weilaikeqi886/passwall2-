@@ -455,14 +455,16 @@ main() {
 			;;
 		loop)
 			mkdir -p /var/run 2>/dev/null
-			trap 'exit 0' TERM INT
+			echo $$ > /var/run/pw2token-cnlist.pid
+			trap 'rm -f /var/run/pw2token-cnlist.pid; exit 0' TERM INT
 			log "国内 CIDR 列表同步循环已启动（每 60s）"
 			while :; do
 				if acquire_lock; then
 					sync_once >/dev/null 2>&1 || true
 					release_lock
 				fi
-				sleep 60
+				sleep 60 &
+				wait $! 2>/dev/null || true
 			done
 			;;
 		status)

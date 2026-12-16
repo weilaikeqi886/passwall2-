@@ -1,29 +1,18 @@
-# python
+# Python
 __pycache__/
 *.py[cod]
 *.pyo
 .venv/
 venv/
 
-# 本地构建/发布产物（安装包走 GitHub Releases）
+# 仅保留 .run 与 .sha256 到仓库；.tar.gz 与中间构建目录排除
 dist/
 release/*.tar.gz
-release/*.run
-release/*.sha256
-release/passwall2-token-preview-*/payload/packages/
+release/build-*/
 
-# 镜像/磁盘
-*.img
-*.img.gz
-*.vhd
-*.vhdx
-*.qcow2
-*.iso
-
-# 备份/日志/临时
+# 备份 / 日志 / 临时文件
 *.bak
 *.bak.*
 *.log
 *.tmp
 *.swp
-router-preclean-backup/

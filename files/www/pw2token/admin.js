@@ -1,4 +1,4 @@
-/* PassWall2 口令器 管理端脚本 */
+/* PW2 口令器 V3 管理端脚本 (ES5 兼容) */
 (function () {
 	'use strict';
 
@@ -6,9 +6,10 @@
 	try {
 		var q = new URLSearchParams(location.search);
 		if (q.get('luci')) LUCI_BASE = decodeURIComponent(q.get('luci'));
-	} catch (e) { /* ignore */ }
+	} catch (e) {}
 	var API = LUCI_BASE + '/admin/services/pw2token/api';
-	var state = { nodes: [], tokens: [], bound: [], settings: {}, status: null, license: null };
+
+	var S = { status: {}, nodes: [], tokens: [], bound: [], settings: {}, subs: [], license: null };
 
 	function $(id) { return document.getElementById(id); }
 	function esc(s) {
@@ -24,16 +25,27 @@
 	}
 	var toastTimer = null;
 	function toast(msg, type) {
-		var el = $('msg');
+		var el = $('toast');
 		el.textContent = msg;
 		el.className = 'msg show' + (type ? ' ' + type : '');
 		clearTimeout(toastTimer);
-		toastTimer = setTimeout(function () { el.className = 'msg'; }, 3200);
+		toastTimer = setTimeout(function () { el.className = 'msg'; }, 3500);
+	}
+	function copyText(text, okMsg) {
+		if (!text) { toast('没有可复制的内容', 'err'); return; }
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(text).then(function () { toast(okMsg || '已复制', 'ok'); },
+				function () { window.prompt('请手动复制', text); });
+			return;
+		}
+		window.prompt('请手动复制', text);
 	}
 
 	function api(action, params) {
 		var payload = { action: action };
-		Object.keys(params || {}).forEach(function (k) { if (params[k] != null) payload[k] = params[k]; });
+		Object.keys(params || {}).forEach(function (k) {
+			if (params[k] !== undefined && params[k] !== null) payload[k] = params[k];
+		});
 		return fetch(API, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -41,713 +53,684 @@
 			cache: 'no-store',
 			credentials: 'same-origin'
 		}).then(function (r) {
-			if (r.status === 403) throw new Error('未登录 LuCI 或登录已过期，请重新登录后再打开本页');
-			return r.json().catch(function () { throw new Error('服务返回异常 (HTTP ' + r.status + ')'); });
+			if (r.status === 403) throw new Error('LuCI 登录已过期，请重新登录');
+			return r.json().catch(function () { throw new Error('响应格式异常 HTTP ' + r.status); });
 		}).then(function (res) {
 			if (!res.ok) throw new Error(res.message || res.error || '操作失败');
 			return res;
 		});
 	}
 
-	function stateLabel(t) {
-		if (t.state === 'bound') {
-			if (t.expires_at > 0 && t.expires_at < Math.floor(Date.now() / 1000)) return '<span class="state expired">已过期</span>';
-			return '<span class="state bound">已绑定</span>';
-		}
-		return '<span class="state unused">未绑定</span>';
-	}
-
-	/* ---------------- 多选（含 Shift 区间选择） ---------------- */
-	/*
-	 * 三张表（节点 / 口令 / 绑定设备）统一走同一套选择逻辑：
-	 *  - 点击 checkbox 多选；
-	 *  - 按住 Shift 点击另一个 checkbox：选中两者之间的连续区间（按当前显示顺序）；
-	 *  - 表头 checkbox = 全选/取消全选；
-	 *  - 各列表工具栏显示「已选 N / 总数」并联动批量按钮可用状态。
-	 */
+	/* ---------------- 多选 + Shift 区间选择 ---------------- */
 	var LISTS = {
-		nodes: { item: '.node-check', all: 'node-check-all', count: 'node-sel-count', last: -1 },
-		tokens: { item: '.token-check', all: 'token-check-all', count: 'token-sel-count', last: -1 },
-		bound: { item: '.bind-check', all: 'bind-check-all', count: 'bind-sel-count', last: -1 }
+		bound:  { item: '.bind-chk',  all: 'bind-check-all',  count: 'bind-sel-count',  btns: ['btn-batch-unbind'], last: -1 },
+		gen:    { item: '.gen-chk',   all: 'gen-check-all',   count: 'gen-sel-count',   btns: [], last: -1 },
+		tokens: { item: '.tok-chk',   all: 'token-check-all', count: 'token-sel-count', btns: ['btn-token-unbind', 'btn-token-delete'], last: -1 },
+		nodes:  { item: '.node-chk',  all: 'node-check-all',  count: 'node-sel-count',  btns: ['btn-batch-chain', 'btn-node-delete'], last: -1 }
 	};
-	var BATCH_BUTTONS = {
-		nodes: [],
-		tokens: ['btn-token-unbind', 'btn-token-delete'],
-		bound: ['btn-batch-unbind']
-	};
-
-	function rowsOf(key) {
-		return Array.prototype.slice.call(document.querySelectorAll(LISTS[key].item));
-	}
-	function selectedValues(key) {
-		return rowsOf(key).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
-	}
-	function updateSelUI(key) {
-		var cfg = LISTS[key];
-		var rows = rowsOf(key);
-		var selected = rows.filter(function (c) { return c.checked; });
-		var countEl = $(cfg.count);
-		if (countEl) {
-			countEl.innerHTML = '已选 <b>' + selected.length + '</b>' + (rows.length ? ' / ' + rows.length : '');
-		}
+	function rowsOf(k) { return Array.prototype.slice.call(document.querySelectorAll(LISTS[k].item)); }
+	function selVals(k) { return rowsOf(k).filter(function (c) { return c.checked; }).map(function (c) { return c.value; }); }
+	function updateSel(k) {
+		var cfg = LISTS[k], rows = rowsOf(k), sel = rows.filter(function (c) { return c.checked; });
+		var ce = $(cfg.count);
+		if (ce) ce.innerHTML = '已选 <b>' + sel.length + '</b>' + (rows.length ? ' / ' + rows.length : '');
 		var all = $(cfg.all);
 		if (all) {
-			all.checked = rows.length > 0 && selected.length === rows.length;
-			all.indeterminate = selected.length > 0 && selected.length < rows.length;
+			all.checked = rows.length > 0 && sel.length === rows.length;
+			all.indeterminate = sel.length > 0 && sel.length < rows.length;
 		}
-		(BATCH_BUTTONS[key] || []).forEach(function (id) {
-			var btn = $(id);
-			if (btn) { btn.disabled = selected.length === 0; }
+		cfg.btns.forEach(function (bid) {
+			var b = $(bid); if (b) b.disabled = (sel.length === 0);
 		});
 	}
-	function updateAllSelUI() {
-		Object.keys(LISTS).forEach(updateSelUI);
-	}
-
-	// 统一的事件委托：即使表格被重新渲染（DOM 替换）也不需要重新绑定
 	document.addEventListener('click', function (ev) {
 		var el = ev.target;
 		if (!el || el.tagName !== 'INPUT' || el.type !== 'checkbox') return;
-		var key;
-		for (key in LISTS) {
-			var cfg = LISTS[key];
-			if (el.matches(cfg.item)) {
-				var rows = rowsOf(key);
-				var idx = rows.indexOf(el);
-				if (ev.shiftKey && cfg.last >= 0 && cfg.last !== idx && idx >= 0) {
-					var from = Math.min(cfg.last, idx);
-					var to = Math.max(cfg.last, idx);
-					for (var i = from; i <= to; i++) { rows[i].checked = el.checked; }
+		Object.keys(LISTS).forEach(function (k) {
+			var cfg = LISTS[k];
+			if (el.matches && el.matches(cfg.item)) {
+				var rows = rowsOf(k), idx = rows.indexOf(el);
+				if (ev.shiftKey && cfg.last >= 0 && idx >= 0 && cfg.last !== idx) {
+					var a = Math.min(cfg.last, idx), b = Math.max(cfg.last, idx);
+					for (var i = a; i <= b; i++) rows[i].checked = el.checked;
 				}
 				cfg.last = idx;
-				updateSelUI(key);
-				return;
-			}
-			if (el.id === cfg.all) {
-				rowsOf(key).forEach(function (c) { c.checked = el.checked; });
+				updateSel(k);
+			} else if (el.id === cfg.all) {
+				rowsOf(k).forEach(function (c) { c.checked = el.checked; });
 				cfg.last = -1;
-				updateSelUI(key);
-				return;
+				updateSel(k);
 			}
-		}
+		});
 	});
 
-	/* ---------------- 授权（需授权版） ---------------- */
-
-	function licState() {
-		return state.license || (state.status && state.status.license) || {};
-	}
-	function isFreeEdition() {
-		var st = state.status || {};
-		return !!(st.free_edition || st.edition === 'free');
-	}
-	function applyEditionUI() {
-		var free = isFreeEdition();
-		document.body.classList.toggle('free-edition', free);
-		var tab = document.querySelector('.tab[data-tab="license"]');
-		if (tab) tab.style.display = free ? 'none' : '';
-		var banner = $('license-banner');
-		if (free && banner) banner.style.display = 'none';
-		// 免授权版没有授权页：如果当前正好停在授权页，切回口令管理
-		var pane = $('pane-license');
-		if (free && pane && pane.classList.contains('active')) activateTab('tokens');
-	}
-	function licBadgeClass(L) {
-		if (!L || !L.active) return 'err';
-		return L.graceActive ? 'grace' : 'ok';
-	}
-	function licStatusText(L) {
-		if (!L) return '读取中…';
-		if (L.active) return L.graceActive ? '宽限中（24 小时）' : '已授权';
-		return L.reasonText || '未授权';
-	}
+	/* ---------------- 标签页切换 ---------------- */
 	function activateTab(name) {
-		if (name === 'license' && isFreeEdition()) name = 'tokens';
-		document.querySelectorAll('.tab').forEach(function (t) {
+		if (name === 'license' && S.status.free_edition) name = 'bound';
+		Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
 			t.classList.toggle('active', t.getAttribute('data-tab') === name);
 		});
-		document.querySelectorAll('.tabpane').forEach(function (p) {
+		Array.prototype.forEach.call(document.querySelectorAll('.tabpane'), function (p) {
 			p.classList.toggle('active', p.id === 'pane-' + name);
 		});
 	}
+	Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
+		t.addEventListener('click', function () { activateTab(t.getAttribute('data-tab')); });
+	});
 
-	function renderLicenseBanner() {
-		var banner = $('license-banner');
-		if (!banner) return;
-		if (isFreeEdition()) { banner.style.display = 'none'; return; }
-		var L = licState();
-		if (L.active) { banner.style.display = 'none'; return; }
-		banner.style.display = '';
-		var txt = $('license-banner-text');
-		if (txt) {
-			txt.innerHTML = '<b>系统未授权：口令器功能已锁定</b>　' + esc(L.reasonText || '请导入有效授权码。')
-				+ '（强制门户保持关闭，已清理口令器写入的 ACL/防火墙集合；导入后自动恢复）';
+	/* ---------------- 渲染顶部状态与告警 ---------------- */
+	function renderHeader() {
+		var st = S.status || {};
+		var free = !!(st.free_edition || st.edition === 'free');
+		document.body.classList.toggle('free-edition', free);
+		$('ver-pill').textContent = 'v' + (st.version || '3.0.0') + ' · ' + (free ? '免授权版' : '授权版') + ' · 蓝绿零中断';
+		if (st.portal_url) $('btn-portal-link').href = st.portal_url;
+
+		// 未授权横幅
+		var lb = $('license-banner');
+		var L = st.license || {};
+		if (!free && !L.active) {
+			lb.style.display = '';
+			lb.innerHTML = '<b>系统未授权：功能已锁定</b> ' + esc(L.reasonText || '请到「授权」页导入 SG1 授权码') + '（网络恢复直连，导入后自动恢复）。';
+		} else {
+			lb.style.display = 'none';
 		}
+
+		// 容量预警
+		var cap = st.capacity || {};
+		var cw = $('cap-warnings');
+		if (cap.warnings && cap.warnings.length) {
+			cw.style.display = '';
+			cw.innerHTML = cap.warnings.map(function (w) { return '<div class="alert warn">⚠ ' + esc(w) + '</div>'; }).join('');
+		} else {
+			cw.style.display = 'none';
+		}
+
+		// 徽章
+		var eng = st.engine || {};
+		var draining = (eng.slot_A && eng.slot_A.draining) || (eng.slot_B && eng.slot_B.draining);
+		var b = [];
+		b.push('<span class="badge ' + (eng.running ? 'ok' : 'warn') + '">sing-box 槽位 <b>' + esc(eng.active_slot || 'A') + '</b>'
+			+ (eng.running ? (' 运行中 · ' + (eng.active_nodes || 0) + ' 节点 · ' + (eng.active_connections || 0) + ' 连接') : ' 待机')
+			+ (draining ? ' · 旧槽排空中' : '') + '</span>');
+		b.push('<span class="badge ' + (st.guard_ready ? 'ok' : 'err') + '">Kill Switch / IPv6：<b>' + (st.guard_ready ? '生效' : '未就绪') + '</b></span>');
+		b.push('<span class="badge ' + (st.enabled ? 'ok' : 'warn') + '">门户：<b>' + (st.enabled ? '开启' : '关闭') + '</b></span>');
+		b.push('<span class="badge ' + (st.cn_block ? 'ok' : '') + '">国内黑洞：<b>' + (st.cn_block ? '开' : '关') + '</b></span>');
+		b.push('<span class="badge ' + (st.captive_guard ? 'ok' : 'warn') + '">防切4G/5G：<b>' + (st.captive_guard ? '开' : '关') + '</b></span>');
+		b.push('<span class="badge ' + (st.dns_guard ? 'ok' : 'warn') + '">DNS加固：<b>' + (st.dns_guard ? '开' : '关') + '</b></span>');
+		b.push('<span class="badge">设备：<b>' + (st.token_bound || 0) + '</b> 绑定 / <b>' + (st.token_unused || 0) + '</b> 待用</span>');
+		b.push('<span class="badge">DHCP：<b>' + (cap.dhcp_leases || 0) + '/' + (cap.dhcp_capacity || 0) + '</b></span>');
+		b.push('<span class="badge">内存：<b>' + (cap.singbox_rss_mb || 0) + 'MB</b> (FD ' + (cap.singbox_fds || 0) + ')</span>');
+		if (!free) {
+			b.push('<span class="badge ' + (L.active ? 'ok' : 'err') + '">授权：<b>' + (L.active ? (L.graceActive ? '宽限中' : '已授权') : '未授权') + '</b>'
+				+ (L.active && L.remainingDays > 0 ? (' · 剩 ' + L.remainingDays + ' 天') : '') + '</span>');
+		}
+		$('badges').innerHTML = b.join('');
+		$('btn-import-pw2').style.display = st.passwall2_present ? '' : 'none';
 	}
 
-	function renderLicense() {
-		var L = licState();
-		var S = state.status || {};
-		if (!state.license) state.license = S.license || null;
-		var dev = $('lic-device');
-		if (dev) dev.textContent = L.devicePretty || '—';
-		var wm = $('lic-watermark');
-		if (wm) {
-			wm.textContent = (L.customer || L.seq) ? ('授权给：' + (L.customer || '—')
-				+ (L.seq ? ' · 序号 ' + L.seq : '') + (L.tag ? ' · 标记 ' + L.tag : '')) : '';
-		}
-		var badge = $('lic-status-badge');
-		if (badge) {
-			badge.className = 'lic-badge ' + licBadgeClass(L);
-			badge.textContent = licStatusText(L);
-		}
-		var detail = $('lic-detail');
-		if (detail) {
-			var lines = [];
-			if (L.active) {
-				lines.push('<div><span class="k">到期时间</span>' + esc(fmtTime(L.exp))
-					+ (L.remainingDays > 0 ? '（剩余 ' + L.remainingDays + ' 天）' : '') + '</div>');
-				lines.push('<div><span class="k">生效时间</span>' + esc(fmtTime(L.nbf)) + '</div>');
-				if (L.graceUntil > 0) {
-					lines.push('<div><span class="k">宽限至</span>' + esc(fmtTime(L.graceUntil)) + '</div>');
-				}
-			} else {
-				lines.push('<div><span class="k">原因</span>' + esc(L.reasonText || '未导入授权码') + '</div>');
-				if (L.exp > 0) {
-					lines.push('<div><span class="k">原到期</span>' + esc(fmtTime(L.exp))
-						+ (L.graceUsed ? '（本期宽限已用）' : '') + '</div>');
-				}
-				lines.push('<div><span class="k">设备码</span>请确认复制的是本机设备码</div>');
+	/* ---------------- 1. 渲染绑定设备表 ---------------- */
+	function renderBound() {
+		LISTS.bound.last = -1;
+		var kw = ($('bound-search').value || '').trim().toLowerCase();
+		var flt = $('bound-filter').value || 'all';
+		var rows = (S.bound || []).filter(function (x) {
+			if (flt === 'random_mac' && !x.random_mac) return false;
+			if (flt === 'drifted' && !x.ip_drifted) return false;
+			if (flt === 'shared_ip' && (x.same_exit_ip_devices || 0) <= 1) return false;
+			if (flt === 'unhealthy' && x.node_alive !== false && x.node_exists !== false) return false;
+			if (kw) {
+				var hay = [x.display_name, x.mac, x.ip, x.node_name, x.code, x.exit_ip, x.country, x.city].join(' ').toLowerCase();
+				if (hay.indexOf(kw) === -1) return false;
 			}
-			detail.innerHTML = lines.join('');
-		}
-		var graceBtn = $('btn-license-grace');
-		if (graceBtn) {
-			var canGrace = (!L.active && L.reason === 'expired' && !L.graceUsed);
-			graceBtn.style.display = canGrace ? '' : 'none';
-		}
-		// 未授权时不允许开启强制门户（后端也会拒绝并给出中文提示）
-		var sel = $('set-enabled');
-		if (sel) {
-			sel.disabled = !L.active;
-			sel.title = L.active ? '' : '请先导入有效授权码后再开启强制门户';
-		}
-		// 未授权时不执行任何丢包策略：WebRTC/STUN 阻断开关同样锁定（保存的偏好不会被清除）
-		var wb = $('set-block-webrtc');
-		if (wb) {
-			wb.disabled = !L.active;
-			wb.title = L.active ? '' : '请先导入有效授权码后再开启（未授权时不执行该网络策略）';
-		}
-	}
-
-	function copyText(text, okMsg) {
-		if (!text) { toast('没有可复制的内容', 'err'); return; }
-		if (navigator.clipboard && navigator.clipboard.writeText) {
-			navigator.clipboard.writeText(text).then(function () { toast(okMsg, 'ok'); },
-				function () { window.prompt('请手动复制', text); });
+			return true;
+		});
+		if (!rows.length) {
+			$('bound-tbody').innerHTML = '<tr><td colspan="8" class="sub" style="text-align:center;padding:24px">暂无匹配的已绑定设备</td></tr>';
+			updateSel('bound');
 			return;
 		}
-		window.prompt('请手动复制', text);
+		$('bound-tbody').innerHTML = rows.map(function (x) {
+			var tags = [];
+			if (x.proxy_ready) tags.push('<span class="pill ok">就绪</span>');
+			else tags.push('<span class="pill err">未就绪</span>');
+			if (x.random_mac) tags.push('<span class="pill warn" title="手机开启了随机MAC，可能掉绑">随机MAC</span>');
+			if (x.ip_drifted) tags.push('<span class="pill err">IP漂移</span>');
+			if ((x.same_exit_ip_devices || 0) > 1) tags.push('<span class="pill warn">同IP ' + x.same_exit_ip_devices + '台</span>');
+			if (x.node_alive === false) tags.push('<span class="pill err">节点异常</span>');
+			var exitText = x.exit_ip ? ('<span class="mono">' + esc(x.exit_ip) + '</span><br><span class="sub">' + esc((x.country || '') + (x.city ? ' · ' + x.city : '')) + '</span>') : '<span class="sub">待体检/巡检</span>';
+			var chain = x.detour_name ? ('<div class="sub">中转: ' + esc(x.detour_name) + '</div>') : '';
+			return '<tr>'
+				+ '<td><input type="checkbox" class="bind-chk" value="' + esc(x.id) + '"></td>'
+				+ '<td><b>' + esc(x.display_name) + '</b> <button class="btn sec sm act-rename" data-id="' + esc(x.id) + '" data-cur="' + esc(x.device_name || '') + '">改名</button>'
+				+ '<div class="mono sub">' + esc(x.mac) + (x.ip ? (' · ' + esc(x.ip)) : '') + '</div></td>'
+				+ '<td class="mono"><b>' + esc(x.code) + '</b></td>'
+				+ '<td>' + esc(x.node_name) + ' <span class="pill gray">' + esc((x.node_protocol || '').toUpperCase()) + '</span>' + chain + '</td>'
+				+ '<td>' + exitText + '</td>'
+				+ '<td>' + tags.join(' ') + '</td>'
+				+ '<td><div class="sub">' + fmtTime(x.bound_at) + '</div><div class="sub">' + (x.expires_at > 0 ? ('到期 ' + fmtTime(x.expires_at)) : '永久') + '</div></td>'
+				+ '<td style="white-space:nowrap">'
+				+ '<button class="btn sm act-check" data-mac="' + esc(x.mac) + '" data-name="' + esc(x.display_name) + '">TikTok 体检</button> '
+				+ '<button class="btn danger sm act-unbind" data-id="' + esc(x.id) + '">解绑</button>'
+				+ '</td></tr>';
+		}).join('');
+		updateSel('bound');
 	}
 
-	function renderImportBusy(busy) {
-		var btn = $('btn-license-activate');
-		if (btn) { btn.disabled = !!busy; btn.textContent = busy ? '正在导入并生效…' : '导入并生效'; }
-	}
-
-	/* ---------------- 渲染 ---------------- */
-
-	function renderBadges() {
-		var st = state.status || {};
-		var p2 = st.passwall2 || {};
-		var L = state.license || st.license || {};
-		var items = [];
-		if (st.free_edition || st.edition === 'free') {
-			items.push('<span class="badge ok">免授权版 · 无需授权码</span>');
-		}
-		if (p2.installed) {
-			items.push('<span class="badge ok">PassWall2 已安装' + (p2.running ? ' · 运行中' : ' · 未运行') + '</span>');
-		} else {
-			items.push('<span class="badge err">未检测到 PassWall2</span>');
-		}
-		if (L.active) {
-			items.push('<span class="badge ok">授权：<b>' + (L.graceActive ? '宽限中' : '已授权') + '</b>'
-				+ (L.remainingDays > 0 ? ' · 剩余 ' + L.remainingDays + ' 天' : '') + '</span>');
-		} else {
-			items.push('<span class="badge err">授权：<b>未授权</b></span>');
-		}
-		items.push('<span class="badge ' + (st.enabled ? 'ok' : 'warn') + '">门户：<b>' + (st.enabled ? '已开启' : '已关闭') + '</b></span>');
-		items.push('<span class="badge ' + (st.cn_block ? 'warn' : '') + '">国内阻断：<b>' + (st.cn_block ? '已开启' : '已关闭') + '</b></span>');
-		items.push('<span class="badge ' + (st.block_webrtc ? 'warn' : '') + '">WebRTC/STUN 阻断：<b>' + (st.block_webrtc ? '已开启' : '已关闭') + '</b></span>');
-		items.push('<span class="badge">LAN：<b>' + esc(st.lan_ip || '') + '</b> (' + esc(st.lan_cidr || '') + ')</span>');
-		items.push('<span class="badge">口令：<b>' + (st.token_bound || 0) + '</b> 已绑定 / <b>' + (st.token_unused || 0) + '</b> 未绑定</span>');
-		items.push('<span class="badge">ACL 规则：<b>' + (st.acl_rules || 0) + '</b></span>');
-		items.push('<span class="badge">v' + esc(st.version || '') + '</span>');
-		$('badges').innerHTML = items.join('');
-	}
-
-	function renderNodes() {
-		LISTS.nodes.last = -1;
-		var nodes = (state.nodes || []).filter(function (n) {
-			// 不把口令器自建的国内阻断分流节点（pw2cn_* / _shunt）当成可选节点
-			return n.id && n.id.indexOf('pw2cn_') !== 0 && n.protocol !== '_shunt';
+	/* ---------------- 2. 渲染口令管理 ---------------- */
+	function renderGenNodes() {
+		LISTS.gen.last = -1;
+		var kw = ($('gen-node-search').value || '').trim().toLowerCase();
+		var list = (S.nodes || []).filter(function (n) {
+			if (!kw) return true;
+			return [n.name, n.group, n.protocol, n.server].join(' ').toLowerCase().indexOf(kw) !== -1;
 		});
-		var p2 = (state.status || {}).passwall2 || {};
-		var warn = $('pw2-warn');
-		if (!p2.installed) {
-			warn.style.display = '';
-			warn.innerHTML = '未检测到 PassWall2（/etc/config/passwall2 不存在）。仍可生成口令与门户，但绑定后无法通过节点代理上网。请先安装并配置 PassWall2。';
-		} else {
-			warn.style.display = 'none';
-		}
-		if (!nodes.length) {
-			$('node-list').innerHTML = '<div class="empty">PassWall2 中还没有节点，请先在 PassWall2 → 节点列表中导入节点。</div>';
-			updateSelUI('nodes');
-			return;
-		}
-		var html = ['<table><thead><tr>',
-			'<th class="check-col"><input type="checkbox" id="node-check-all" title="全选/取消全选"></th>',
-			'<th>节点</th><th>类型</th><th class="hide-sm">协议</th><th class="hide-sm">地址</th>',
-			'</tr></thead><tbody>'];
-		nodes.forEach(function (n) {
-			var proto = n.direct ? '直连' : (n.protocol || '');
-			html.push('<tr>',
-				'<td class="check-col"><input type="checkbox" class="node-check" value="' + esc(n.id) + '"></td>',
-				'<td><span class="node-name">' + esc(n.name || n.id) + '</span>' +
-					(n.special && !n.direct ? '<span class="tag">特殊节点</span>' : '') +
-					(n.direct ? '<span class="tag">不代理</span>' : '') + '</td>',
-				'<td class="proto">' + esc(n.type || '—') + '</td>',
-				'<td class="proto hide-sm">' + esc(proto) + '</td>',
-				'<td class="proto hide-sm">' + esc(n.address || '') + (n.port ? ':' + esc(n.port) : '') + '</td>',
-				'</tr>');
-		});
-		html.push('</tbody></table>');
-		$('node-list').innerHTML = html.join('');
-		updateSelUI('nodes');
-	}
-
-	function filteredTokens() {
-		var fs = $('filter-state').value;
-		var ft = ($('filter-text').value || '').trim().toLowerCase();
-		return (state.tokens || []).filter(function (t) {
-			if (fs && t.state !== fs) return false;
-			if (!ft) return true;
-			return (t.code || '').toLowerCase().indexOf(ft) >= 0 ||
-				(t.mac || '').toLowerCase().indexOf(ft) >= 0 ||
-				(t.node_name || '').toLowerCase().indexOf(ft) >= 0;
-		});
+		$('gen-node-tbody').innerHTML = list.map(function (n) {
+			var lim = (n.max_devices && n.max_devices > 0) ? (n.bound_count + '/' + n.max_devices) : (n.bound_count + '/不限');
+			var h = n.health || {};
+			return '<tr>'
+				+ '<td><input type="checkbox" class="gen-chk" value="' + esc(n.id) + '"></td>'
+				+ '<td><b>' + esc(n.name) + '</b></td>'
+				+ '<td><span class="pill gray">' + esc(n.group || '') + '</span></td>'
+				+ '<td>' + esc((n.protocol || '').toUpperCase()) + (n.detour_name ? (' <span class="pill info">链:' + esc(n.detour_name) + '</span>') : '') + '</td>'
+				+ '<td class="mono">' + lim + '</td>'
+				+ '<td class="mono sub">' + esc(h.exit_ip || '—') + (h.country ? (' ' + esc(h.country)) : '') + '</td>'
+				+ '</tr>';
+		}).join('');
+		updateSel('gen');
 	}
 
 	function renderTokens() {
-		var list = filteredTokens();
 		LISTS.tokens.last = -1;
+		var kw = ($('token-search').value || '').trim().toLowerCase();
+		var flt = $('token-filter').value || 'all';
+		var list = (S.tokens || []).filter(function (t) {
+			if (flt !== 'all' && t.state !== flt) return false;
+			if (kw) {
+				var hay = [t.code, t.node_name, t.mac, t.device_name, t.hostname].join(' ').toLowerCase();
+				if (hay.indexOf(kw) === -1) return false;
+			}
+			return true;
+		});
 		if (!list.length) {
-			$('token-list').innerHTML = '<div class="empty">暂无口令。请在上方选择节点并生成口令。</div>';
-			updateSelUI('tokens');
+			$('token-tbody').innerHTML = '<tr><td colspan="8" class="sub" style="text-align:center;padding:20px">暂无口令</td></tr>';
+			updateSel('tokens');
 			return;
 		}
-		var html = ['<table><thead><tr>',
-			'<th class="check-col"><input type="checkbox" id="token-check-all" title="全选/取消全选"></th>',
-			'<th style="width:96px">口令</th><th>节点</th><th style="width:86px">状态</th>',
-			'<th class="hide-sm">绑定设备</th><th class="hide-sm">绑定时间</th><th class="hide-sm">到期</th>',
-			'<th style="width:190px">操作</th></tr></thead><tbody>'];
-		list.forEach(function (t) {
-			var boundInfo = t.state === 'bound'
-				? '<code>' + esc(t.mac || '') + '</code>' + (t.device_name ? '<div class="proto">' + esc(t.device_name) + '</div>' : (t.hostname ? '<div class="proto">' + esc(t.hostname) + '</div>' : ''))
-				: '<span class="proto">—</span>';
-			var act = [];
-			act.push('<button class="btn ghost sm" data-act="copy" data-id="' + esc(t.id) + '" data-code="' + esc(t.code) + '">复制</button>');
-			if (t.state === 'bound') {
-				act.push('<button class="btn ghost sm" data-act="unbind" data-id="' + esc(t.id) + '">解绑</button>');
-				act.push('<button class="btn ghost sm" data-act="extend" data-id="' + esc(t.id) + '">延长</button>');
-			}
-			act.push('<button class="btn danger sm" data-act="delete" data-id="' + esc(t.id) + '">删除</button>');
-			html.push('<tr>',
-				'<td class="check-col"><input type="checkbox" class="token-check" value="' + esc(t.id) + '"></td>',
-				'<td><code>' + esc(t.code) + '</code></td>',
-				'<td>' + esc(t.node_name || t.node_id || '') + '</td>',
-				'<td>' + stateLabel(t) + '</td>',
-				'<td class="hide-sm">' + boundInfo + '</td>',
-				'<td class="hide-sm proto">' + fmtTime(t.bound_at) + '</td>',
-				'<td class="hide-sm proto">' + (t.expires_at > 0 ? fmtTime(t.expires_at) : '永久') + '</td>',
-				'<td class="ops">' + act.join(' ') + '</td>',
-				'</tr>');
-		});
-		html.push('</tbody></table>');
-		$('token-list').innerHTML = html.join('');
-		updateSelUI('tokens');
+		$('token-tbody').innerHTML = list.map(function (t) {
+			var stPill = t.state === 'bound' ? '<span class="pill ok">已绑定</span>' : '<span class="pill gray">未绑定</span>';
+			var dev = t.state === 'bound' ? (esc(t.device_name || t.hostname || '未知设备') + ' <span class="mono sub">' + esc(t.mac || '') + '</span>') : '—';
+			var val = t.validity_min > 0 ? (t.validity_min + ' 分钟') : '永久';
+			return '<tr>'
+				+ '<td><input type="checkbox" class="tok-chk" value="' + esc(t.id) + '"></td>'
+				+ '<td class="mono"><b>' + esc(t.code) + '</b></td>'
+				+ '<td>' + esc(t.node_name || t.node_id) + '</td>'
+				+ '<td>' + stPill + '</td>'
+				+ '<td>' + dev + '</td>'
+				+ '<td>' + val + '</td>'
+				+ '<td class="sub">' + fmtTime(t.created_at) + '</td>'
+				+ '<td style="white-space:nowrap">'
+				+ '<button class="btn sec sm act-token-qr" data-code="' + esc(t.code) + '" data-node="' + esc(t.node_name || t.node_id) + '">二维码</button>'
+				+ '</td>'
+				+ '</tr>';
+		}).join('');
+		updateSel('tokens');
 	}
 
-	function renderBindings() {
-		var list = state.bound || [];
-		LISTS.bound.last = -1;
-		if (!list.length) {
-			$('binding-list').innerHTML = '<div class="empty">还没有设备绑定口令。</div>';
-			updateSelUI('bound');
+	/* ---------------- 3. 渲染节点与订阅管理 ---------------- */
+	function renderNodesAndSubs() {
+		LISTS.nodes.last = -1;
+		var realNodes = (S.nodes || []).filter(function (n) { return !n.direct; });
+
+		// 填充中转下拉与分组筛选
+		var detourOpts = '<option value="">不走中转（单跳直连落地）</option>' + realNodes.map(function (n) {
+			return '<option value="' + esc(n.id) + '">' + esc(n.name) + ' (' + esc(n.protocol) + ')</option>';
+		}).join('');
+		var curBulkD = $('bulk-detour').value, curBatchD = $('batch-chain-detour').value;
+		$('bulk-detour').innerHTML = detourOpts;
+		$('bulk-detour').value = curBulkD;
+		$('batch-chain-detour').innerHTML = '<option value="">批量设中转：无（取消链式）</option>' + realNodes.map(function (n) {
+			return '<option value="' + esc(n.id) + '">中转 → ' + esc(n.name) + '</option>';
+		}).join('');
+		$('batch-chain-detour').value = curBatchD;
+
+		var groups = {}, curG = $('node-group-filter').value;
+		realNodes.forEach(function (n) { if (n.group) groups[n.group] = true; });
+		$('node-group-filter').innerHTML = '<option value="">全部分组 (' + realNodes.length + ')</option>' + Object.keys(groups).sort().map(function (g) {
+			return '<option value="' + esc(g) + '">' + esc(g) + '</option>';
+		}).join('');
+		$('node-group-filter').value = curG;
+
+		// 订阅表
+		if (!(S.subs || []).length) {
+			$('sub-tbody').innerHTML = '<tr><td colspan="4" class="sub" style="text-align:center;padding:12px">尚未添加订阅</td></tr>';
+		} else {
+			$('sub-tbody').innerHTML = S.subs.map(function (s) {
+				return '<tr>'
+					+ '<td><b>' + esc(s.name) + '</b>' + (s.last_error ? ('<div class="sub" style="color:var(--err)">' + esc(s.last_error) + '</div>') : '') + '</td>'
+					+ '<td class="mono">' + (s.node_count || 0) + '</td>'
+					+ '<td class="sub">' + fmtTime(s.updated_at) + '</td>'
+					+ '<td style="white-space:nowrap">'
+					+ '<button class="btn sec sm act-sub-sync" data-id="' + esc(s.id) + '">更新</button> '
+					+ '<button class="btn danger sm act-sub-del" data-id="' + esc(s.id) + '">删除</button>'
+					+ '</td></tr>';
+			}).join('');
+		}
+
+		// 节点表
+		var kw = ($('node-search').value || '').trim().toLowerCase();
+		var gf = $('node-group-filter').value || '';
+		var shown = realNodes.filter(function (n) {
+			if (gf && n.group !== gf) return false;
+			if (kw) {
+				var h = n.health || {};
+				var hay = [n.name, n.group, n.server, n.protocol, h.exit_ip, h.country].join(' ').toLowerCase();
+				if (hay.indexOf(kw) === -1) return false;
+			}
+			return true;
+		});
+		if (!shown.length) {
+			$('node-tbody').innerHTML = '<tr><td colspan="8" class="sub" style="text-align:center;padding:24px">暂无节点，请在上方批量导入或添加订阅</td></tr>';
+			updateSel('nodes');
 			return;
 		}
-		var html = ['<table><thead><tr>',
-			'<th class="check-col"><input type="checkbox" id="bind-check-all" title="全选/取消全选"></th>',
-			'<th>设备</th><th>MAC</th><th class="hide-sm">IP</th><th>节点</th>',
-			'<th class="hide-sm">绑定时间</th><th class="hide-sm">到期</th><th style="width:200px">操作</th>',
-			'</tr></thead><tbody>'];
-		list.forEach(function (b) {
-			var name = b.display_name || b.hostname || '未知设备';
-			var nameTag = b.device_name ? '<span class="tag">自定义</span>' : '';
-			var autoHint = '';
-			if (b.device_name && b.auto_name) {
-				autoHint = '<div class="dev-auto">自动名称：' + esc(b.auto_name) + '</div>';
+		$('node-tbody').innerHTML = shown.map(function (n) {
+			var h = n.health || {};
+			var lim = (n.max_devices && n.max_devices > 0) ? (n.bound_count + ' / ' + n.max_devices) : (n.bound_count + ' / 不限');
+			var ipHtml = '—';
+			if (h.exit_ip) {
+				ipHtml = '<span class="mono">' + esc(h.exit_ip) + '</span>'
+					+ (h.ip_drifted ? ' <span class="pill err">漂移</span>' : '')
+					+ ((n.same_exit_ip_nodes || 0) > 1 ? ' <span class="pill warn">撞IP</span>' : '')
+					+ '<div class="sub">' + esc((h.country || '') + (h.city ? '·' + h.city : '') + (h.rtt_ms ? (' ' + h.rtt_ms + 'ms') : '')) + '</div>';
+			} else if (h.alive === false) {
+				ipHtml = '<span class="pill err">不可用</span><div class="sub">' + esc(h.last_error || '') + '</div>';
 			}
-			html.push('<tr>',
-				'<td class="check-col"><input type="checkbox" class="bind-check" value="' + esc(b.id) + '"></td>',
-				'<td class="bind-device">' +
-					'<span class="dev-name">' + esc(name) + '</span>' + nameTag +
-					'<div class="proto">口令 <code>' + esc(b.code) + '</code></div>' + autoHint +
-					'<div class="ops" style="margin-top:4px">' +
-						'<button class="btn ghost sm" data-bind-act="rename" data-id="' + esc(b.id) + '">改名</button>' +
-					'</div>' +
-				'</td>',
-				'<td><code>' + esc(b.mac || '') + '</code></td>',
-				'<td class="hide-sm proto">' + esc(b.ip || '—') + '</td>',
-				'<td>' + esc(b.node_name || b.node_id || '') + '</td>',
-				'<td class="hide-sm proto">' + fmtTime(b.bound_at) + '</td>',
-				'<td class="hide-sm proto">' + (b.expires_at > 0 ? fmtTime(b.expires_at) : '永久') + '</td>',
-				'<td class="ops"><button class="btn danger sm" data-bind-act="unbind" data-id="' + esc(b.id) + '" data-mac="' + esc(b.mac || '') + '">解绑</button></td>',
-				'</tr>');
-		});
-		html.push('</tbody></table>');
-		$('binding-list').innerHTML = html.join('');
-		updateSelUI('bound');
+			return '<tr>'
+				+ '<td><input type="checkbox" class="node-chk" value="' + esc(n.id) + '"></td>'
+				+ '<td><b>' + esc(n.name) + '</b><div class="sub">' + esc(n.group) + '</div></td>'
+				+ '<td><span class="pill gray">' + esc((n.protocol || '').toUpperCase()) + '</span><div class="mono sub">' + esc(n.server) + ':' + esc(n.port) + '</div></td>'
+				+ '<td>' + (n.detour_name ? ('<span class="pill info">' + esc(n.detour_name) + '</span>') : '<span class="sub">直出</span>') + '</td>'
+				+ '<td class="mono">' + lim + '</td>'
+				+ '<td>' + ipHtml + '</td>'
+				+ '<td>' + (n.udp_mode === 'quic_downgrade' ? '<span class="pill warn">QUIC降级</span>' : '<span class="sub">正常</span>') + '</td>'
+				+ '<td style="white-space:nowrap">'
+				+ '<button class="btn sec sm act-probe-node" data-id="' + esc(n.id) + '">测速/落地</button>'
+				+ ((n.bound_count || 0) > 0 ? (' <button class="btn danger sm act-unbind-node" data-id="' + esc(n.id) + '" data-name="' + esc(n.name) + '" data-cnt="' + (n.bound_count || 0) + '">清空绑定(' + (n.bound_count || 0) + ')</button>') : '')
+				+ '</td></tr>';
+		}).join('');
+		updateSel('nodes');
 	}
 
-	function fillSettings() {
-		var s = state.settings || {};
-		$('set-enabled').value = s.enabled === false ? '0' : '1';
-		$('set-cn-block').value = s.cn_block ? '1' : '0';
-		var webrtcBox = $('set-block-webrtc');
-		if (webrtcBox) webrtcBox.checked = !!s.block_webrtc;
-		$('set-token-length').value = s.token_length || 6;
-		$('set-default-validity').value = s.default_validity_min || 0;
-		$('set-portal-title').value = s.portal_title || '网络口令绑定';
-		$('set-portal-desc').value = s.portal_desc || '';
-		$('set-portal-footer').value = s.portal_footer || '';
-		$('set-whitelist').value = (s.whitelist || []).join('\n');
-		var st = state.status || {};
-		var p2 = st.passwall2 || {};
-		$('settings-status').innerHTML = [
-			'门户地址：<a class="portal-link" href="http://' + esc(st.lan_ip || '') + '/pw2token/" target="_blank">http://' + esc(st.lan_ip || '') + '/pw2token/</a>',
-			'LAN 接口：<b>' + esc(st.lan_if || '') + '</b>　网关地址：<b>' + esc(st.lan_ip || '') + '</b>　网段：<b>' + esc(st.lan_cidr || '') + '</b>',
-			'PassWall2：' + (p2.installed ? ('已安装' + (p2.running ? '、运行中' : '、未运行') + '，访问控制开关=' + esc(p2.acl_enable || '0') + '，全局节点=' + esc(p2.global_node || '—')) : '未安装'),
-			'WebRTC/STUN 阻断：<b>' + (st.block_webrtc ? '已开启' : '已关闭') + '</b>' + (st.block_webrtc ? '（UDP ' + esc(st.block_webrtc_ports || '3478-3480、5349、19302-19303') + '）' : ''),
-			'当前 ACL 规则（本工具）：<b>' + (st.acl_rules || 0) + '</b> 条'
-		].join('<br>');
+	/* ---------------- 4. 渲染设置与实时统计 ---------------- */
+	function renderSettings() {
+		var set = S.settings || {};
+		var st = S.status || {};
+		var cn = st.cn_block_state || {};
+		var cap = st.capacity || {};
+		var eng = st.engine || {};
+
+		$('runtime-stats').innerHTML = [
+			{ l: '活跃 sing-box 槽位', v: (eng.active_slot || 'A') + (eng.running ? ' (运行中)' : ' (未运行)') },
+			{ l: 'Kill Switch 拦截包', v: cn.guard_dropped || 0 },
+			{ l: 'DNS 加固拦截包', v: cn.dnsguard_dropped || 0 },
+			{ l: '国内 ICMP 拦截包', v: cn.icmp_dropped || 0 },
+			{ l: '国内 CIDR 集合条数', v: cn.cn_nets_count || 0 },
+			{ l: 'Conntrack 使用', v: (cap.conntrack_count || 0) + '/' + (cap.conntrack_max || 0) }
+		].map(function (x) {
+			return '<div class="stat-box"><div class="lbl">' + esc(x.l) + '</div><div class="val">' + esc(x.v) + '</div></div>';
+		}).join('');
+
+		$('set-enabled').value = set.enabled ? '1' : '0';
+		$('set-cn-block').value = set.cn_block ? '1' : '0';
+		$('set-tiktok-guard').value = set.tiktok_guard !== false ? '1' : '0';
+		$('set-captive-guard').value = set.captive_guard !== false ? '1' : '0';
+		$('set-dns-guard').value = set.dns_guard ? '1' : '0';
+		$('set-block-webrtc').value = set.block_webrtc ? '1' : '0';
+		$('set-block-supl').value = set.block_supl ? '1' : '0';
+		$('set-remote-dns').value = set.remote_dns || '1.1.1.1';
+		$('set-remote-dns-proto').value = set.remote_dns_protocol || 'tcp';
+		$('set-drain-sec').value = set.drain_timeout_sec || 120;
+		$('set-patrol-min').value = set.patrol_interval_min != null ? set.patrol_interval_min : 15;
+		$('set-token-len').value = set.token_length || 6;
+		$('set-default-val').value = set.default_validity_min || 0;
+		$('set-portal-domain').value = set.portal_domain != null ? set.portal_domain : 'c.cc';
+		$('set-self-unbind-mode').value = set.self_unbind_mode || 'allow';
+		$('set-self-unbind-pin').value = set.self_unbind_pin || '';
+		$('set-portal-title').value = set.portal_title || '';
+		$('set-portal-desc').value = set.portal_desc || '';
+		$('set-whitelist').value = (set.whitelist || []).join('\n');
+		$('set-site-allow').value = (set.site_allow || []).join('\n');
+		$('set-site-block').value = (set.site_block || []).join('\n');
+		var pdom = set.portal_domain ? (' · 手机快捷入口：http://' + set.portal_domain) : '';
+		$('lan-info-text').textContent = '当前 LAN：' + (set.lan_if || '') + ' · ' + (set.lan_ip || '') + ' (' + (set.lan_cidr || '') + ')' + pdom;
+
+		var locked = (!st.free_edition && !st.licensed);
+		$('set-enabled').disabled = locked;
 	}
 
-	function renderAll() {
-		renderBadges();
-		renderNodes();
-		renderTokens();
-		renderBindings();
-		fillSettings();
-		renderLicense();
-		renderLicenseBanner();
-		updateAllSelUI();
+	/* ---------------- 5. 渲染授权页 ---------------- */
+	function renderLicense() {
+		var st = S.status || {};
+		if (st.free_edition) return;
+		var L = st.license || {};
+		$('lic-device').textContent = L.devicePretty || '—';
+		$('lic-status-badge').innerHTML = L.active
+			? '<span class="pill ok">' + (L.graceActive ? '24 小时宽限中' : '已授权') + '</span>'
+			: '<span class="pill err">' + esc(L.reasonText || '未授权') + '</span>';
+		var info = [];
+		if (L.customer) info.push('客户: ' + L.customer);
+		if (L.seq) info.push('序号: ' + L.seq);
+		if (L.exp > 0) info.push('到期: ' + fmtTime(L.exp) + (L.remainingDays > 0 ? (' (剩 ' + L.remainingDays + ' 天)') : ''));
+		$('lic-detail').textContent = info.join(' · ') || '请复制上方设备码发给管理员签发 SG1 授权码';
+		$('btn-lic-grace').style.display = (!L.active && L.reason === 'expired' && !L.graceUsed) ? '' : 'none';
 	}
 
-	/* ---------------- 数据加载 ---------------- */
-
+	/* ---------------- 加载全量数据 ---------------- */
 	function loadAll() {
 		return api('list').then(function (res) {
-			state.tokens = res.tokens || [];
-			state.bound = res.bound || [];
-			state.settings = res.settings || {};
-			state.nodes = res.nodes || [];
-			return api('status');
-		}).then(function (st) {
-			state.status = st;
-			state.license = st.license || null;
-			applyEditionUI();
-			renderAll();
-		}).catch(function (err) {
-			$('token-list').innerHTML = '<div class="empty">加载失败：' + esc(err.message) + '</div>';
-			toast(err.message, 'err');
+			S.status = res.status || {};
+			S.nodes = res.nodes || [];
+			S.tokens = res.tokens || [];
+			S.bound = res.bound || [];
+			S.settings = res.settings || {};
+			S.subs = res.subscriptions || [];
+			renderHeader();
+			renderBound();
+			renderGenNodes();
+			renderTokens();
+			renderNodesAndSubs();
+			renderSettings();
+			renderLicense();
+		}).catch(function (e) {
+			toast(e.message, 'err');
 		});
 	}
 
-	function guard(fn) {
-		return function (ev) {
-			ev && ev.preventDefault && ev.preventDefault();
-			Promise.resolve().then(fn).catch(function (err) { toast(err.message || String(err), 'err'); });
-		};
-	}
-
-	/* ---------------- 改名（绑定设备） ---------------- */
-
-	function findBound(id) {
-		return (state.bound || []).filter(function (b) { return b.id === id; })[0] || null;
-	}
-	function findBindRow(id) {
-		var rows = document.querySelectorAll('#binding-list tbody tr');
-		for (var i = 0; i < rows.length; i++) {
-			var cb = rows[i].querySelector('.bind-check');
-			if (cb && cb.value === id) return rows[i];
-		}
-		return null;
-	}
-	function startBindRename(id) {
-		var row = findBindRow(id);
-		if (!row) return;
-		var td = row.children[1]; // 第 2 列 = 设备
-		if (!td || td.querySelector('.rename-input')) return;
-		var b = findBound(id) || {};
-		td.innerHTML = '<input class="rename-input" maxlength="64" placeholder="1~32 个字符" value="' + esc(b.device_name || '') + '">' +
-			' <button class="btn sm" data-bind-act="rename-save" data-id="' + esc(id) + '">保存</button>' +
-			' <button class="btn ghost sm" data-bind-act="rename-cancel" data-id="' + esc(id) + '">取消</button>' +
-			'<div class="rename-tip">留空保存 = 恢复自动名称（DHCP 主机名 / 未知设备）</div>';
-		var input = td.querySelector('.rename-input');
-		if (input) { input.focus(); input.select(); }
-	}
-	function saveBindRename(id) {
-		var row = findBindRow(id);
-		if (!row) return Promise.resolve();
-		var input = row.querySelector('.rename-input');
-		var name = input ? input.value : '';
-		return api('rename_binding', { id: id, name: name }).then(function (res) {
-			var info = res.binding || {};
-			toast('设备名已保存：' + (info.display_name || name), 'ok');
-			return loadAll();
+	/* ---------------- TikTok 环境体检弹层 ---------------- */
+	function openSelfcheck(mac, name) {
+		$('mc-title').textContent = 'TikTok 网络环境体检 · ' + (name || mac);
+		$('mc-body').innerHTML = '<p class="sub">正在通过活跃 sing-box 槽位复用探测出口 IP、TikTok 连通性与国内黑洞，约需 1~3 秒…</p>';
+		$('modal-check').classList.add('show');
+		api('selfcheck', { mac: mac }).then(function (r) {
+			var html = '<div class="kv">'
+				+ '<div class="k">绑定设备</div><div class="mono">' + esc(r.mac) + (r.random_mac ? ' <span class="pill warn">随机MAC</span>' : '') + '</div>'
+				+ '<div class="k">当前节点</div><div><b>' + esc(r.node_name) + '</b></div>'
+				+ '<div class="k">实际出口 IP</div><div><b class="mono" style="font-size:15px">' + esc(r.actual_ip || '—') + '</b>'
+				+ (r.ip_drifted ? ' <span class="pill err">已漂移</span>' : ' <span class="pill ok">稳定</span>') + '</div>'
+				+ '<div class="k">归属地 / 时区</div><div>' + esc([r.country, r.city, r.timezone].filter(Boolean).join(' · ') || '—') + '</div>'
+				+ '<div class="k">ISP / ASN</div><div class="sub">' + esc([r.isp, r.asn].filter(Boolean).join(' · ') || '—') + '</div>'
+				+ '<div class="k">探测耗时/源</div><div class="sub">' + (r.elapsed_ms || 0) + ' ms · ' + esc(r.ip_source || '') + '</div>'
+				+ '</div>';
+			html += '<h3>防封体检项</h3>';
+			(r.checks || []).forEach(function (c) {
+				var badge = c.status === 'ok' ? '<span class="pill ok">通过</span>' : (c.status === 'warn' ? '<span class="pill warn">注意</span>' : '<span class="pill err">风险</span>');
+				html += '<div class="check-item ' + esc(c.status) + '"><div><b>' + esc(c.label) + '</b><div class="sub">' + esc(c.detail) + '</div></div><div>' + badge + '</div></div>';
+			});
+			if (r.phone_hints && r.phone_hints.length) {
+				html += '<h3 style="margin-top:12px">手机侧配套建议</h3><div class="alert info">'
+					+ r.phone_hints.map(function (h) { return '• ' + esc(h); }).join('<br>') + '</div>';
+			}
+			$('mc-body').innerHTML = html;
+			loadAll();
+		}).catch(function (e) {
+			$('mc-body').innerHTML = '<div class="alert err">体检失败：' + esc(e.message) + '</div>';
 		});
 	}
+	$('mc-close').addEventListener('click', function () { $('modal-check').classList.remove('show'); });
+	$('modal-check').addEventListener('click', function (ev) { if (ev.target === $('modal-check')) $('modal-check').classList.remove('show'); });
 
-	/* ---------------- 事件 ---------------- */
-
-	function selectedNodeIds() {
-		return selectedValues('nodes');
-	}
-
-	$('btn-generate').addEventListener('click', guard(function () {
-		var ids = selectedNodeIds();
-		if (!ids.length) { toast('请先勾选节点'); return Promise.resolve(); }
-		var count = parseInt($('gen-count').value, 10) || 1;
-		var validity = parseInt($('gen-validity').value, 10) || 0;
-		var btn = $('btn-generate');
-		btn.disabled = true;
-		return api('create', { nodes: ids.join(','), count: count, validity: validity }).then(function (res) {
-			toast('已生成 ' + res.count + ' 个口令', 'ok');
-			return loadAll();
-		}).finally(function () { btn.disabled = false; });
-	}));
-
-	$('btn-sel-all').addEventListener('click', function () {
-		var checks = rowsOf('nodes');
-		var allChecked = checks.length > 0 && checks.every(function (c) { return c.checked; });
-		checks.forEach(function (c) { c.checked = !allChecked; });
-		LISTS.nodes.last = -1;
-		updateSelUI('nodes');
+	/* ---------------- 按钮与事件绑定 ---------------- */
+	$('btn-refresh').addEventListener('click', function () { loadAll().then(function () { toast('已刷新', 'ok'); }); });
+	$('btn-bluegreen').addEventListener('click', function () {
+		toast('正在触发蓝绿双槽零中断热切…');
+		api('apply', { force_reload: true }).then(function (r) {
+			toast('热切完成，当前活跃槽位 ' + ((r.info && r.info.active_slot) || '') + '（存量连接平滑排空）', 'ok');
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); });
+	});
+	$('btn-repair').addEventListener('click', function () {
+		api('repair').then(function () { toast('规则与引擎已修复', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
 	});
 
-	$('filter-state').addEventListener('change', renderTokens);
-	$('filter-text').addEventListener('input', renderTokens);
-	$('btn-refresh-tokens').addEventListener('click', guard(loadAll));
-	$('btn-refresh-bindings').addEventListener('click', guard(loadAll));
-	$('btn-refresh-all').addEventListener('click', guard(loadAll));
+	['bound-search', 'bound-filter'].forEach(function (id) { $(id).addEventListener('input', renderBound); $(id).addEventListener('change', renderBound); });
+	$('gen-node-search').addEventListener('input', renderGenNodes);
+	['token-search', 'token-filter'].forEach(function (id) { $(id).addEventListener('input', renderTokens); $(id).addEventListener('change', renderTokens); });
+	['node-search', 'node-group-filter'].forEach(function (id) { $(id).addEventListener('input', renderNodesAndSubs); $(id).addEventListener('change', renderNodesAndSubs); });
 
-	$('token-list').addEventListener('click', function (ev) {
-		var btn = ev.target.closest('button[data-act]');
-		if (!btn) return;
-		var id = btn.getAttribute('data-id');
-		var act = btn.getAttribute('data-act');
-		Promise.resolve().then(function () {
-			if (act === 'copy') {
-				var code = btn.getAttribute('data-code') || '';
-				if (navigator.clipboard && navigator.clipboard.writeText) {
-					return navigator.clipboard.writeText(code).then(function () { toast('已复制口令 ' + code, 'ok'); });
-				}
-				window.prompt('复制口令', code);
-				return;
-			}
-			if (act === 'unbind') {
-				if (!confirm('确定解绑该口令绑定的设备？设备会被立即切断外网。')) return;
-				return api('unbind', { ids: id }).then(function (res) { toast('已解绑 ' + res.count + ' 台设备', 'ok'); return loadAll(); });
-			}
-			if (act === 'delete') {
-				if (!confirm('确定删除该口令？')) return;
-				return api('delete', { ids: id }).then(function () { toast('已删除', 'ok'); return loadAll(); });
-			}
-			if (act === 'extend') {
-				var minutes = window.prompt('延长多少分钟？（输入 0 表示改为永久）', '60');
-				if (minutes == null) return;
-				minutes = parseInt(minutes, 10);
-				if (isNaN(minutes)) return;
-				if (minutes === 0) return api('set_validity', { id: id, minutes: 0 }).then(function () { toast('已改为永久有效', 'ok'); return loadAll(); });
-				return api('extend', { id: id, minutes: minutes }).then(function () { toast('已延长 ' + minutes + ' 分钟', 'ok'); return loadAll(); });
-			}
-		}).catch(function (err) { toast(err.message || String(err), 'err'); });
-	});
-
-	/* ---------------- 批量操作 ---------------- */
-
-	$('btn-token-unbind').addEventListener('click', guard(function () {
-		var ids = selectedValues('tokens');
-		if (!ids.length) { toast('请先勾选口令'); return Promise.resolve(); }
-		if (!confirm('确定批量解绑选中的 ' + ids.length + ' 条口令？解绑后这些设备会立即断网。')) return Promise.resolve();
-		return api('unbind', { ids: ids.join(',') }).then(function (res) {
-			toast('已批量解绑 ' + (res.count || 0) + ' 条口令', 'ok');
-			return loadAll();
-		});
-	}));
-
-	$('btn-token-delete').addEventListener('click', guard(function () {
-		var ids = selectedValues('tokens');
-		if (!ids.length) { toast('请先勾选口令'); return Promise.resolve(); }
-		if (!confirm('确定批量删除选中的 ' + ids.length + ' 条口令？删除后无法恢复（已绑定的设备会同时失效）。')) return Promise.resolve();
-		return api('delete', { ids: ids.join(',') }).then(function (res) {
-			toast('已批量删除 ' + (res.count || 0) + ' 条口令', 'ok');
-			return loadAll();
-		});
-	}));
-
-	$('btn-batch-unbind').addEventListener('click', guard(function () {
-		var ids = selectedValues('bound');
-		if (!ids.length) { toast('请先勾选要解绑的设备'); return Promise.resolve(); }
-		if (!confirm('确定批量解绑选中的 ' + ids.length + ' 台设备？\n解绑后这些设备会立即断网，需要重新输入口令。')) return Promise.resolve();
-		return api('unbind_batch', { ids: ids.join(',') }).then(function (res) {
-			toast('已批量解绑 ' + (res.count || 0) + ' 台设备', 'ok');
-			return loadAll();
-		});
-	}));
-
-	$('binding-list').addEventListener('click', function (ev) {
-		var btn = ev.target.closest('button[data-bind-act]');
-		if (!btn) return;
-		var act = btn.getAttribute('data-bind-act');
-		var id = btn.getAttribute('data-id');
-		var mac = btn.getAttribute('data-mac');
-		Promise.resolve().then(function () {
-			if (act === 'rename') { startBindRename(id); return; }
-			if (act === 'rename-cancel') { renderBindings(); return; }
-			if (act === 'rename-save') { return saveBindRename(id); }
-			if (act === 'unbind') {
-				if (!confirm('确定解绑该设备？解绑后设备会立即断网，需要重新输入口令。')) return;
-				return api('unbind_mac', { mac: mac }).then(function () {
-					toast('已解绑', 'ok');
-					return loadAll();
-				});
-			}
-		}).catch(function (err) { toast(err.message || String(err), 'err'); });
-	});
-
-	// 改名输入框：Enter 保存 / Esc 取消
-	$('binding-list').addEventListener('keydown', function (ev) {
+	// 绑定设备表行操作
+	$('bound-tbody').addEventListener('click', function (ev) {
 		var el = ev.target;
-		if (!el || !el.classList || !el.classList.contains('rename-input')) return;
-		if (ev.key === 'Enter') {
-			ev.preventDefault();
-			var row = el.closest('tr');
-			var save = row && row.querySelector('button[data-bind-act="rename-save"]');
-			if (save) save.click();
-		} else if (ev.key === 'Escape') {
-			renderBindings();
+		if (el.classList.contains('act-check')) {
+			openSelfcheck(el.getAttribute('data-mac'), el.getAttribute('data-name'));
+		} else if (el.classList.contains('act-unbind')) {
+			var id = el.getAttribute('data-id');
+			if (!confirm('确认解绑该设备？将立即断开其代理连接（不影响其他设备）。')) return;
+			api('unbind', { ids: [id] }).then(function () { toast('已解绑（0 重载）', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
+		} else if (el.classList.contains('act-rename')) {
+			var id2 = el.getAttribute('data-id');
+			var cur = el.getAttribute('data-cur') || '';
+			var name = window.prompt('输入设备自定义名称（留空恢复自动名称）', cur);
+			if (name === null) return;
+			api('rename_binding', { id: id2, name: name }).then(function () { toast('已改名', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
+		}
+	});
+	$('btn-batch-unbind').addEventListener('click', function () {
+		var ids = selVals('bound');
+		if (!ids.length || !confirm('确认批量解绑选中的 ' + ids.length + ' 台设备？')) return;
+		api('unbind_batch', { ids: ids }).then(function (r) { toast('已解绑 ' + r.count + ' 台设备', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
+	});
+
+	// 口令生成与批量操作
+	$('btn-gen-tokens').addEventListener('click', function () {
+		var nodes = selVals('gen');
+		if (!nodes.length) { toast('请先勾选至少一个节点', 'err'); return; }
+		api('create', {
+			nodes: nodes,
+			count: parseInt($('gen-count').value, 10) || 1,
+			validity: parseInt($('gen-validity').value, 10) || 0
+		}).then(function (r) {
+			toast('已生成 ' + r.count + ' 个口令并预热节点池', 'ok');
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); });
+	});
+	$('btn-copy-unused').addEventListener('click', function () {
+		var sel = selVals('tokens');
+		var set = {}; sel.forEach(function (id) { set[id] = true; });
+		var lines = (S.tokens || []).filter(function (t) {
+			return t.state === 'unused' && (!sel.length || set[t.id]);
+		}).map(function (t) { return t.code + '  # ' + (t.node_name || t.node_id); });
+		copyText(lines.join('\n'), '已复制 ' + lines.length + ' 条未绑定口令');
+	});
+	$('btn-token-unbind').addEventListener('click', function () {
+		var ids = selVals('tokens');
+		if (!ids.length || !confirm('确认解绑选中的口令？')) return;
+		api('unbind_batch', { ids: ids }).then(function (r) { toast('已解绑 ' + r.count + ' 条', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
+	});
+	$('btn-token-delete').addEventListener('click', function () {
+		var ids = selVals('tokens');
+		if (!ids.length || !confirm('确认删除选中的 ' + ids.length + ' 条口令？')) return;
+		api('delete', { ids: ids }).then(function (r) { toast('已删除 ' + r.count + ' 条口令', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
+	});
+
+	// 口令扫码绑定/换绑二维码弹层
+	var qrCtx = { code: '', node: '', mode: 'ip' };
+	function renderQrModal() {
+		var lanIp = (S.status && S.status.lan_ip) || (S.settings && S.settings.lan_ip) || location.hostname;
+		var pdom = (S.settings && S.settings.portal_domain) || (S.status && S.status.portal_domain) || '';
+		var shortBtn = $('qr-mode-short');
+		shortBtn.style.display = pdom ? '' : 'none';
+		shortBtn.textContent = '短域名码（' + pdom + '）';
+		if (qrCtx.mode === 'short' && !pdom) qrCtx.mode = 'ip';
+		var url = (qrCtx.mode === 'short' && pdom)
+			? ('http://' + pdom + '/?code=' + encodeURIComponent(qrCtx.code))
+			: ('http://' + lanIp + '/pw2token/?code=' + encodeURIComponent(qrCtx.code));
+		$('qr-code-text').textContent = qrCtx.code;
+		$('qr-node-text').textContent = '目标节点：' + (qrCtx.node || '—');
+		$('qr-url-text').textContent = url;
+		$('qr-mode-ip').style.borderColor = qrCtx.mode === 'ip' ? 'var(--brand)' : '';
+		$('qr-mode-short').style.borderColor = qrCtx.mode === 'short' ? 'var(--brand)' : '';
+		try {
+			$('qr-svg-wrap').innerHTML = window.PW2QR ? window.PW2QR.toSVG(url, 220) : '<div class="sub">二维码模块未加载</div>';
+		} catch (e) {
+			$('qr-svg-wrap').innerHTML = '<div class="sub">生成失败: ' + esc(e.message) + '</div>';
+		}
+	}
+	$('token-tbody').addEventListener('click', function (ev) {
+		var el = ev.target;
+		if (el.classList.contains('act-token-qr')) {
+			qrCtx.code = el.getAttribute('data-code') || '';
+			qrCtx.node = el.getAttribute('data-node') || '';
+			qrCtx.mode = 'ip';
+			renderQrModal();
+			$('modal-qr').classList.add('show');
+		}
+	});
+	$('qr-close').addEventListener('click', function () { $('modal-qr').classList.remove('show'); });
+	$('modal-qr').addEventListener('click', function (ev) { if (ev.target === $('modal-qr')) $('modal-qr').classList.remove('show'); });
+	$('qr-mode-ip').addEventListener('click', function () { qrCtx.mode = 'ip'; renderQrModal(); });
+	$('qr-mode-short').addEventListener('click', function () { qrCtx.mode = 'short'; renderQrModal(); });
+	$('qr-copy-url').addEventListener('click', function () { copyText($('qr-url-text').textContent, '扫码绑定链接已复制'); });
+
+	// 节点导入 / 链式 / 订阅 / PassWall2 迁移
+	$('btn-bulk-import').addEventListener('click', function () {
+		var txt = ($('bulk-node-text').value || '').trim();
+		if (!txt) { toast('请先粘贴节点或住宅代理文本', 'err'); return; }
+		api('node_import_bulk', {
+			text: txt,
+			group: $('bulk-group').value || '手动导入',
+			detour_id: $('bulk-detour').value || '',
+			max_devices: parseInt($('bulk-max-dev').value, 10) || 0,
+			udp_mode: $('bulk-udp-mode').value || 'auto',
+			create_token_count: parseInt($('bulk-gen-cnt').value, 10) || 0
+		}).then(function (r) {
+			var extra = (r.created_tokens && r.created_tokens.length) ? ('，并生成 ' + r.created_tokens.length + ' 个口令') : '';
+			toast('成功导入 ' + r.count + ' 个节点' + extra, 'ok');
+			$('bulk-node-text').value = '';
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); });
+	});
+	$('btn-import-pw2').addEventListener('click', function () {
+		if (!confirm('将从本机 /etc/config/passwall2 导入所有真实节点（保留原节点 ID 以兼容历史口令）。是否继续？')) return;
+		api('node_import_pw2').then(function (r) {
+			toast('已迁移 ' + r.imported + ' 个节点（跳过 ' + r.skipped + ' 个分流/无效项）', 'ok');
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); });
+	});
+	$('btn-sub-add').addEventListener('click', function () {
+		api('sub_save', { name: $('sub-name').value, url: $('sub-url').value }).then(function (r) {
+			$('sub-name').value = ''; $('sub-url').value = '';
+			toast('已添加订阅，正在拉取节点…', 'ok');
+			return api('sub_sync', { id: r.subscription.id });
+		}).then(function (r2) {
+			toast('订阅更新成功，拉取 ' + r2.count + ' 个节点', 'ok');
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); loadAll(); });
+	});
+	$('sub-tbody').addEventListener('click', function (ev) {
+		var el = ev.target, id = el.getAttribute('data-id');
+		if (el.classList.contains('act-sub-sync')) {
+			toast('正在拉取订阅…');
+			api('sub_sync', { id: id }).then(function (r) { toast('已更新 ' + r.count + ' 个节点', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
+		} else if (el.classList.contains('act-sub-del')) {
+			var delN = confirm('删除订阅时是否同时删除该订阅导入的节点？（点确定=连节点一起删，取消=仅删订阅记录）');
+			api('sub_delete', { id: id, delete_nodes: delN }).then(function () { toast('已删除订阅', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
+		}
+	});
+	$('btn-batch-chain').addEventListener('click', function () {
+		var ids = selVals('nodes');
+		if (!ids.length) return;
+		var maxStr = ($('batch-chain-max').value || '').trim();
+		var payload = { ids: ids, detour_id: $('batch-chain-detour').value || '' };
+		if (maxStr !== '') payload.max_devices = parseInt(maxStr, 10) || 0;
+		var um = $('batch-chain-udp').value;
+		if (um) payload.udp_mode = um;
+		api('node_batch_chain', payload).then(function (r) {
+			toast('已更新 ' + r.count + ' 个节点配置并蓝绿热切', 'ok');
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); });
+	});
+	$('btn-node-delete').addEventListener('click', function () {
+		var ids = selVals('nodes');
+		if (!ids.length || !confirm('确认删除选中的 ' + ids.length + ' 个节点？')) return;
+		api('node_delete', { ids: ids }).then(function (r) { toast('已删除 ' + r.count + ' 个节点', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
+	});
+	$('node-tbody').addEventListener('click', function (ev) {
+		var el = ev.target;
+		if (el.classList.contains('act-probe-node')) {
+			var id = el.getAttribute('data-id');
+			el.disabled = true; el.textContent = '探测中…';
+			api('node_probe', { id: id, check_tiktok: true }).then(function (r) {
+				toast('落地 IP: ' + r.exit_ip + ' (' + (r.country || '') + ' ' + (r.rtt_ms || 0) + 'ms)', 'ok');
+				loadAll();
+			}).catch(function (e) { toast(e.message, 'err'); loadAll(); });
+		} else if (el.classList.contains('act-unbind-node')) {
+			var nid = el.getAttribute('data-id');
+			var nname = el.getAttribute('data-name') || nid;
+			var cnt = el.getAttribute('data-cnt') || '0';
+			if (!confirm('确认一键解绑节点「' + nname + '」下的全部 ' + cnt + ' 台设备？（全程 0 重载）')) return;
+			api('unbind_node', { node_id: nid }).then(function (r) {
+				toast('已清空节点下 ' + (r.count || 0) + ' 台设备绑定', 'ok');
+				loadAll();
+			}).catch(function (e) { toast(e.message, 'err'); });
 		}
 	});
 
-	$('btn-save-settings').addEventListener('click', guard(function () {
-		var data = {
-			enabled: $('set-enabled').value,
-			cn_block: $('set-cn-block').value,
-			block_webrtc: ($('set-block-webrtc') && $('set-block-webrtc').checked) ? '1' : '0',
-			token_length: $('set-token-length').value,
-			default_validity_min: $('set-default-validity').value,
+	// 保存设置
+	$('btn-save-settings').addEventListener('click', function () {
+		api('settings_save', {
+			enabled: $('set-enabled').value === '1',
+			cn_block: $('set-cn-block').value === '1',
+			tiktok_guard: $('set-tiktok-guard').value === '1',
+			captive_guard: $('set-captive-guard').value === '1',
+			dns_guard: $('set-dns-guard').value === '1',
+			block_webrtc: $('set-block-webrtc').value === '1',
+			block_supl: $('set-block-supl').value === '1',
+			remote_dns: $('set-remote-dns').value,
+			remote_dns_protocol: $('set-remote-dns-proto').value,
+			drain_timeout_sec: parseInt($('set-drain-sec').value, 10) || 120,
+			patrol_interval_min: parseInt($('set-patrol-min').value, 10) || 0,
+			token_length: parseInt($('set-token-len').value, 10) || 6,
+			default_validity_min: parseInt($('set-default-val').value, 10) || 0,
+			portal_domain: $('set-portal-domain').value,
+			self_unbind_mode: $('set-self-unbind-mode').value,
+			self_unbind_pin: $('set-self-unbind-pin').value,
 			portal_title: $('set-portal-title').value,
 			portal_desc: $('set-portal-desc').value,
-			portal_footer: $('set-portal-footer').value,
-			whitelist: $('set-whitelist').value
-		};
-		return api('settings_save', data).then(function () {
-			var extra = '';
-			if (data.cn_block === '1') extra += '（国内阻断已开启，PassWall2 将短暂重启）';
-			if (data.block_webrtc === '1') extra += '（WebRTC/STUN 阻断已开启）';
-			toast('已保存并应用' + extra, 'ok');
-			return loadAll();
-		});
-	}));
-
-	$('btn-repair').addEventListener('click', guard(function () {
-		return api('repair').then(function () { toast('已重建 ACL 与防火墙规则', 'ok'); return loadAll(); });
-	}));
-
-	$('btn-redetect').addEventListener('click', guard(function () {
-		return api('redetect_lan').then(function (res) {
-			var lan = res.lan || {};
-			toast('已更新 LAN：' + (lan.ip || '') + ' / ' + (lan.cidr || ''), 'ok');
-			return loadAll();
-		});
-	}));
-
-	$('btn-restart-ps').addEventListener('click', guard(function () {
-		if (!confirm('确定重启 PassWall2？已绑定设备会短暂断网。')) return Promise.resolve();
-		return api('restart_passwall2').then(function () { toast('PassWall2 已重启', 'ok'); });
-	}));
-
-	/* ---------------- 标签页 ---------------- */
-
-	document.querySelectorAll('.tab').forEach(function (tab) {
-		tab.addEventListener('click', function () { activateTab(tab.getAttribute('data-tab')); });
+			whitelist: $('set-whitelist').value,
+			site_allow: $('set-site-allow').value,
+			site_block: $('set-site-block').value
+		}).then(function () {
+			toast('设置已保存并蓝绿零中断生效', 'ok');
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); });
 	});
-	$('btn-goto-license').addEventListener('click', function () { activateTab('license'); });
-
-	/* ---------------- 授权：复制设备码 / 导入 / 宽限 ---------------- */
-
-	$('btn-copy-device').addEventListener('click', function () {
-		var L = licState();
-		copyText(L.devicePretty || L.device || '', '设备码已复制：' + (L.devicePretty || ''));
+	$('btn-redetect-lan').addEventListener('click', function () {
+		api('redetect_lan').then(function (r) {
+			toast('已重新探测 LAN: ' + (r.lan ? r.lan.cidr : ''), 'ok');
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); });
 	});
 
-	$('lic-file').addEventListener('change', function () {
-		var f = this.files && this.files[0];
+	// 授权操作
+	$('btn-copy-device').addEventListener('click', function () { copyText($('lic-device').textContent, '设备码已复制'); });
+	$('lic-file').addEventListener('change', function (ev) {
+		var f = ev.target.files && ev.target.files[0];
 		if (!f) return;
-		var reader = new FileReader();
-		reader.onload = function () { $('lic-code').value = String(reader.result || '').trim(); };
-		reader.onerror = function () { toast('读取授权文件失败', 'err'); };
-		reader.readAsText(f);
+		var rd = new FileReader();
+		rd.onload = function () { $('lic-input').value = String(rd.result || '').trim(); };
+		rd.readAsText(f);
+	});
+	$('btn-lic-activate').addEventListener('click', function () {
+		api('license_activate', { code: $('lic-input').value }).then(function () {
+			toast('授权导入成功并已生效', 'ok');
+			$('lic-input').value = '';
+			loadAll();
+		}).catch(function (e) { toast(e.message, 'err'); });
+	});
+	$('btn-lic-grace').addEventListener('click', function () {
+		api('license_grace').then(function () { toast('已启用 24 小时宽限', 'ok'); loadAll(); }).catch(function (e) { toast(e.message, 'err'); });
 	});
 
-	$('btn-license-activate').addEventListener('click', guard(function () {
-		var code = ($('lic-code').value || '').trim();
-		var file = $('lic-file').files && $('lic-file').files[0];
-		if (!code && !file) { toast('请先粘贴授权码或选择 .lic 文件', 'err'); return Promise.resolve(); }
-		renderImportBusy(true);
-		function doActivate(text) {
-			return api('license_activate', { code: text }).then(function (res) {
-				toast(res.message || '授权已导入并生效', 'ok');
-				$('lic-code').value = '';
-				try { $('lic-file').value = ''; } catch (e) { /* ignore */ }
-				return loadAll();
-			}).finally(function () { renderImportBusy(false); });
-		}
-		if (code) return doActivate(code);
-		return new Promise(function (resolve) {
-			var reader = new FileReader();
-			reader.onload = function () { resolve(String(reader.result || '').trim()); };
-			reader.onerror = function () { resolve(''); };
-			reader.readAsText(file);
-		}).then(doActivate);
-	}));
-
-	$('btn-license-grace').addEventListener('click', guard(function () {
-		if (!confirm('确认使用本期唯一一次 24 小时宽限？\n宽限期间口令器恢复可用，到期后仍会锁定。')) return Promise.resolve();
-		return api('license_grace', {}).then(function (res) {
-			toast(res.message || '已启用 24 小时宽限，请尽快续费', 'ok');
-			return loadAll();
-		});
-	}));
-
-	/* ---------------- 启动 ---------------- */
-
-	document.addEventListener('DOMContentLoaded', function () {
-		loadAll();
-	});
-	if (document.readyState === 'complete' || document.readyState === 'interactive') {
-		loadAll();
-	}
+	loadAll();
 })();

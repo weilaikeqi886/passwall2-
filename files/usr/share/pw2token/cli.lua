@@ -1,38 +1,20 @@
 #!/usr/bin/lua
--- PassWall2 口令器 命令行工具（供初始化脚本、守护进程、测试与运维使用）
--- 用法:
---   lua cli.lua sync
---   lua cli.lua apply
---   lua cli.lua repair
---   lua cli.lua status
---   lua cli.lua nodes
---   lua cli.lua list
---   lua cli.lua bind <口令> <MAC> [IP] [主机名]
---   lua cli.lua unbind-mac <MAC>
---   lua cli.lua unbind-token <id>
---   lua cli.lua delete-token <id>
---   lua cli.lua create <node1,node2,...> [数量] [有效期分钟]
---   lua cli.lua settings
---   lua cli.lua set-enabled <0|1>
---   lua cli.lua set-block-webrtc <0|1>  # 可选 WebRTC/STUN 泄漏阻断开关（默认 0）
---   lua cli.lua license               # 授权状态 + 设备码
---   lua cli.lua license-device        # 只输出设备码
---   lua cli.lua license-activate <授权码|.lic 文件路径>
---   lua cli.lua license-grace         # 过期后申请 24h 宽限（每期一次）
---   lua cli.lua license-guard         # 守护进程用：授权失效立即锁定/恢复
---   lua cli.lua teardown            # 卸载时清理 (删除 ACL 段、恢复 acl_enable)
---   lua cli.lua resolve <IP>        # 调试: 根据 IP 查 MAC
+-- PW2 口令器 V3 —— 命令行运维与自动化验收工具
 
-local core = require "pw2token"
+local core = require "pw2token.core"
+local U = core.util
+local S = core.state
+local N = core.nodes
+local H = core.health
 
 local function out_json(obj)
-	print(core.json_encode(obj))
+	print(U.json_encode(obj))
 end
 
 local function split_commas(s)
 	local t = {}
 	for x in tostring(s or ""):gmatch("[^,]+") do
-		x = x:gsub("^%s+", ""):gsub("%s+$", "")
+		x = U.trim(x)
 		if x ~= "" then t[#t + 1] = x end
 	end
 	return t
@@ -47,13 +29,16 @@ if cmd == "sync" then
 		os.exit(1)
 	end
 	os.exit(0)
+
 elseif cmd == "apply" then
-	local ok, err = core.apply()
+	local force = (arg[2] == "--force")
+	local ok, err, info = core.apply({ force_reload = force, force_nft = force })
 	if not ok then
 		io.stderr:write("apply failed: " .. tostring(err) .. "\n")
 		os.exit(1)
 	end
-	out_json({ ok = true })
+	out_json({ ok = true, info = info })
+
 elseif cmd == "repair" then
 	local ok, err = core.repair()
 	if not ok then
@@ -61,19 +46,54 @@ elseif cmd == "repair" then
 		os.exit(1)
 	end
 	out_json({ ok = true })
+
+elseif cmd == "teardown" then
+	local ok, err = core.teardown()
+	out_json({ ok = ok and true or false, error = err })
+
+elseif cmd == "patrol" then
+	local n = core.patrol()
+	out_json({ ok = true, probed = n })
+
 elseif cmd == "status" then
 	out_json(core.status())
+
 elseif cmd == "nodes" then
-	out_json({ nodes = core.list_nodes(), passwall2 = core.passwall2_info() })
+	local list, db = N.list_nodes(true)
+	out_json({ nodes = list, subscriptions = db.subscriptions or {} })
+
+elseif cmd == "import-pw2" then
+	local r, err = N.import_from_passwall2()
+	if not r then
+		out_json({ ok = false, error = err })
+		os.exit(1)
+	end
+	core.apply()
+	out_json({ ok = true, imported = r.imported, skipped = r.skipped })
+
+elseif cmd == "import-nodes" then
+	local src = arg[2] or ""
+	local content = U.read_file(src) or src
+	local added, errs = N.import_bulk(content, { group = arg[3] or "CLI导入", detour_id = arg[4] or "" })
+	if not added then
+		out_json({ ok = false, error = errs })
+		os.exit(1)
+	end
+	core.apply()
+	out_json({ ok = true, count = #added, nodes = added, warnings = errs })
+
 elseif cmd == "list" then
-	local st = core.load()
-	local list = {}
-	for _, t in ipairs(st.tokens) do list[#list + 1] = t end
-	out_json({ tokens = list, bound = core.bound_list(st), settings = st.settings })
+	local st = S.load()
+	out_json({ tokens = st.tokens, bound = core.bound_list(st), settings = st.settings })
+
+elseif cmd == "create" then
+	local tokens, err = core.create_tokens(split_commas(arg[2]), tonumber(arg[3] or "1") or 1, tonumber(arg[4] or "0") or 0)
+	out_json({ ok = (tokens ~= nil), error = err, tokens = tokens })
+
 elseif cmd == "bind" then
 	local code, mac, ip, hostname = arg[2], arg[3], arg[4], arg[5]
 	if not code or not mac then
-		out_json({ ok = false, error = "参数不足" })
+		out_json({ ok = false, error = "参数不足: bind <口令> <MAC> [IP] [主机名]" })
 		os.exit(2)
 	end
 	local t, err = core.bind(code, mac, ip, hostname)
@@ -81,92 +101,93 @@ elseif cmd == "bind" then
 		out_json({ ok = false, error = err })
 		os.exit(1)
 	end
-	local ok2, err2 = core.apply()
-	out_json({ ok = ok2 and true or false, error = err2, token = t })
+	out_json({ ok = true, token = t })
+
 elseif cmd == "unbind-mac" then
 	local n, err = core.unbind_mac(arg[2])
 	out_json({ ok = (err == nil), count = n or 0, error = err })
+
 elseif cmd == "unbind-token" then
 	local n, err = core.unbind_tokens({ arg[2] })
 	out_json({ ok = (err == nil), count = n or 0, error = err })
+
 elseif cmd == "delete-token" then
 	local n, err = core.delete_tokens({ arg[2] })
 	out_json({ ok = (err == nil), count = n or 0, error = err })
-elseif cmd == "create" then
-	local ids = split_commas(arg[2])
-	local count = tonumber(arg[3] or "1") or 1
-	local validity = tonumber(arg[4] or "0") or 0
-	local tokens, err = core.create_tokens(ids, count, validity)
-	out_json({ ok = (tokens ~= nil), error = err, tokens = tokens })
+
+elseif cmd == "check-egress" or cmd == "selfcheck" then
+	local res = core.selfcheck(arg[2] or "")
+	out_json(res)
+	if not res.ok then os.exit(1) end
+
+elseif cmd == "probe-node" then
+	local pr, err = H.probe_node(arg[2] or "", { check_tiktok = true })
+	if not pr then
+		out_json({ ok = false, error = err })
+		os.exit(1)
+	end
+	out_json(pr)
+
 elseif cmd == "settings" then
-	local st = core.load()
-	out_json({ settings = st.settings, acl = st.acl })
-elseif cmd == "license" then
-	local lst = core.license_state()
-	out_json({
-		ok = true,
-		licensed = lst.active == true,
-		license = lst,
-		summary = core.license_summary(),
-		module_available = core.license_available(),
-	})
-elseif cmd == "license-device" then
-	local lst = core.license_state()
-	out_json({ ok = true, device = lst.device or "", pretty = lst.devicePretty or "" })
-elseif cmd == "license-activate" then
-	local code = arg[2] or ""
-	-- 也接受 .lic 文件路径：文件存在时读取其内容
-	local f = io.open(code, "r")
-	if f then
-		code = f:read("*a") or ""
-		f:close()
-	end
-	if code:gsub("%s", "") == "" then
-		out_json({ ok = false, error = "用法: lua cli.lua license-activate <授权码或 .lic 文件>" })
-		os.exit(2)
-	end
-	local st, err, ecode = core.license_activate(code)
-	if not st then
-		out_json({ ok = false, error = err, message = err, code = ecode })
-		os.exit(1)
-	end
-	out_json({ ok = true, licensed = true, applied = st.applied ~= false, license = st,
-		error = st.applyError })
-elseif cmd == "license-grace" then
-	local st, err, ecode, until_ts = core.license_grace()
-	if not st then
-		out_json({ ok = false, error = err, message = err, code = ecode })
-		os.exit(1)
-	end
-	out_json({ ok = true, licensed = true, ["until"] = until_ts, applied = st.applied ~= false,
-		license = st })
-elseif cmd == "license-guard" then
-	local ok, err = core.license_guard()
-	out_json({ ok = (ok ~= false), error = err })
-	if ok == false then os.exit(1) end
+	out_json({ settings = S.load().settings })
+
 elseif cmd == "set-enabled" then
 	local _, err = core.set_settings({ enabled = (arg[2] == "1") })
 	out_json({ ok = (err == nil), error = err })
+
+elseif cmd == "set-cn-block" then
+	local _, err = core.set_settings({ cn_block = (arg[2] == "1") })
+	out_json({ ok = (err == nil), error = err })
+
+elseif cmd == "set-dns-guard" then
+	local _, err = core.set_settings({ dns_guard = (arg[2] == "1") })
+	out_json({ ok = (err == nil), error = err })
+
 elseif cmd == "set-block-webrtc" then
-	-- 可选「阻断 WebRTC/STUN 泄漏」开关（默认关闭）。开启后 nft 集合 pw2t_webrtc_ports
-	-- 会灌入常见 STUN/TURN UDP 端口，关闭则清空集合。
 	local _, err = core.set_settings({ block_webrtc = (arg[2] == "1") })
-	local st = core.load()
-	local lst = core.license_state()
-	local eff = (lst.active == true and st.settings.block_webrtc) and true or false
-	out_json({ ok = (err == nil), error = err, block_webrtc = st.settings.block_webrtc and true or false,
-		effective = eff, ports = core.WEBRTC_PORTS_TEXT })
+	out_json({ ok = (err == nil), error = err })
+
+elseif cmd == "set-captive-guard" then
+	local _, err = core.set_settings({ captive_guard = (arg[2] == "1") })
+	out_json({ ok = (err == nil), error = err })
+
+elseif cmd == "set-site-allow" then
+	local _, err = core.set_settings({ site_allow = split_commas(arg[2]) })
+	out_json({ ok = (err == nil), error = err })
+
+elseif cmd == "set-site-block" then
+	local _, err = core.set_settings({ site_block = split_commas(arg[2]) })
+	out_json({ ok = (err == nil), error = err })
+
 elseif cmd == "resolve" then
 	out_json({ ip = arg[2], mac = core.resolve_mac(arg[2]), hostname = core.client_hostname(arg[2]) })
-elseif cmd == "teardown" then
-	-- 删除所有本插件的 ACL 段
-	local st = core.load()
-	st.tokens = {}
-	st.acl.sig = ""
-	core.save(st)
-	local ok, err = core.apply_with_state(core.load())
-	out_json({ ok = ok and true or false, error = err })
+
+elseif cmd == "license" then
+	local lst = core.license_state()
+	out_json({ ok = true, licensed = lst.active == true, license = lst, summary = core.license_summary() })
+
+elseif cmd == "license-device" then
+	local lst = core.license_state()
+	out_json({ ok = true, device = lst.device or "", pretty = lst.devicePretty or "" })
+
+elseif cmd == "license-activate" then
+	local code = U.read_file(arg[2] or "") or (arg[2] or "")
+	local st, err, ecode = core.license_activate(code)
+	if not st then
+		out_json({ ok = false, error = err, code = ecode })
+		os.exit(1)
+	end
+	out_json({ ok = true, licensed = true, license = st })
+
+elseif cmd == "license-grace" then
+	local st, err, ecode, until_ts = core.license_grace()
+	if not st then
+		out_json({ ok = false, error = err, code = ecode })
+		os.exit(1)
+	end
+	out_json({ ok = true, licensed = true, ["until"] = until_ts, license = st })
+
 else
-	print("usage: lua cli.lua <sync|apply|repair|status|nodes|list|bind|unbind-mac|unbind-token|delete-token|create|settings|license|license-device|license-activate|license-grace|license-guard|set-enabled|set-block-webrtc|resolve|teardown>")
+	print("usage: lua cli.lua <sync|apply|repair|teardown|patrol|status|nodes|import-pw2|import-nodes|list|create|bind|unbind-mac|unbind-token|delete-token|check-egress|probe-node|settings|set-enabled|set-cn-block|set-dns-guard|set-block-webrtc|set-captive-guard|set-site-allow|set-site-block|resolve|license|license-device|license-activate|license-grace>")
 	os.exit(2)
 end

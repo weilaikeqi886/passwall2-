@@ -3,305 +3,531 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PassWall2 口令器</title>
+<meta name="pw2token-version" content="3.0.0">
+<title>口令器 V3 · 独立 sing-box 零中断管理台</title>
 <style>
 :root{
-  --bg:#f2f5fb;--card:#fff;--text:#1d2740;--sub:#6b7a99;--line:#e3e9f4;
-  --brand:#3d7eff;--brand-d:#2f66d8;--ok:#20a464;--warn:#d98a00;--err:#e03e52;
-  --chip:#eef4ff;--chip-t:#2f5fbf;
+  --bg:#f3f6fb; --card:#ffffff; --line:#e2e8f2; --text:#1a2438; --sub:#64748b;
+  --brand:#2563eb; --brand-hover:#1d4ed8; --ok:#16a34a; --ok-bg:#dcfce7;
+  --warn:#d97706; --warn-bg:#fef3c7; --err:#dc2626; --err-bg:#fee2e2;
+  --mono:ui-monospace,Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
-html,body{margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,Roboto,sans-serif;font-size:14px;padding:18px}
-.wrap{max-width:1200px;margin:0 auto}
-.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:14px}
-.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#3d7eff,#8f6bff);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px}
-h1{font-size:19px;margin:0}
-.hint{color:var(--sub);font-size:12.5px;margin-top:2px}
-.spacer{flex:1}
-.badges{display:flex;flex-wrap:wrap;gap:8px}
-.badge{background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12px;color:var(--sub);white-space:nowrap}
-.badge b{color:var(--text);font-weight:600}
-.badge.ok{border-color:#bfe7d2;background:#f2fbf7;color:#1c7d50}
-.badge.warn{border-color:#f3dfa9;background:#fffaf0;color:#9a6b00}
-.badge.err{border-color:#f5c3c9;background:#fff5f6;color:#b3283a}
-.tabs{display:flex;gap:6px;background:#e9eef8;padding:5px;border-radius:12px;margin:14px 0 16px;flex-wrap:wrap}
-.tab{padding:9px 16px;border-radius:9px;cursor:pointer;color:var(--sub);font-weight:500;border:0;background:transparent;font-size:14px}
-.tab.active{background:#fff;color:var(--text);box-shadow:0 1px 4px rgba(24,45,90,.10)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px;box-shadow:0 2px 10px rgba(28,46,86,.04)}
-.card h2{font-size:15px;margin:0 0 4px}
-.card .sub{color:var(--sub);font-size:12.5px;margin:0 0 12px}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-label.f{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:13px}
-input[type=text],input[type=number],select,textarea{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13.5px;color:var(--text);background:#fbfcff;outline:none}
-input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(61,126,255,.12)}
-input[type=number]{width:88px}
-textarea{width:100%;min-height:80px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace}
-.btn{border:0;border-radius:8px;padding:9px 16px;font-size:13.5px;font-weight:600;cursor:pointer;background:var(--brand);color:#fff;transition:.12s}
-.btn:hover{background:var(--brand-d)}
-.btn:active{transform:translateY(1px)}
-.btn.ghost{background:#fff;border:1px solid var(--line);color:var(--text);font-weight:500}
-.btn.danger{background:#fff;border:1px solid #f0c6cd;color:var(--err)}
-.btn.sm{padding:5px 10px;font-size:12.5px;border-radius:7px}
-.btn[disabled]{opacity:.5;cursor:not-allowed}
-table{width:100%;border-collapse:collapse} td.ops{white-space:nowrap}
-th,td{padding:9px 8px;text-align:left;border-bottom:1px solid var(--line);font-size:13px;vertical-align:middle}
-th{color:var(--sub);font-weight:600;font-size:12px;white-space:nowrap}
-tr:hover td{background:#fafcff}
-code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--chip);color:var(--chip-t);padding:2px 7px;border-radius:6px;font-size:12.5px}
-.node-name{font-weight:600}
-.proto{color:var(--sub);font-size:12px}
-.state{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;white-space:nowrap}
-.state.unused{background:#eef4ff;color:#2f5fbf}
-.state.bound{background:#e9f9f0;color:#1c7d50}
-.state.expired{background:#fff4e6;color:#9a6b00}
-.tag{display:inline-block;background:#f4f6fb;border:1px solid var(--line);color:var(--sub);border-radius:6px;padding:1px 7px;font-size:11.5px;margin-left:4px}
-.empty{color:var(--sub);text-align:center;padding:26px 0;font-size:13px}
-.msg{position:fixed;right:18px;bottom:18px;max-width:min(420px,90vw);background:#1d2740;color:#fff;border-radius:10px;padding:11px 16px;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.25);opacity:0;transform:translateY(8px);transition:.18s;pointer-events:none;z-index:99}
-.msg.show{opacity:1;transform:none}
-.msg.err{background:#a92c3e}
-.msg.ok{background:#177a4c}
-.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 12px}
-.toolbar .grow{flex:1}
-.sel-count{color:var(--sub);font-size:12.5px;white-space:nowrap}
-.sel-count b{color:var(--brand);font-weight:700}
-.dev-name{font-weight:600}
-.dev-auto{color:var(--sub);font-size:12px}
-.rename-input{width:170px;border:1px solid var(--brand);border-radius:7px;padding:5px 8px;font-size:13px;outline:none;background:#fff}
-.rename-tip{color:var(--sub);font-size:11.5px;margin-top:3px}
-.check-col{width:34px}
-td.check-col,th.check-col{text-align:center}
-input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);cursor:pointer;vertical-align:middle}
-.portal-link{color:var(--brand);text-decoration:none;font-weight:600}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,Roboto,sans-serif;font-size:13.5px;line-height:1.5}
+.wrap{max-width:1280px;margin:0 auto;padding:16px 18px 40px}
+.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.title{display:flex;align-items:center;gap:10px}
+.title h1{margin:0;font-size:20px;font-weight:700}
+.title .ver{background:#1e293b;color:#fff;font-size:11px;padding:2px 8px;border-radius:999px;font-family:var(--mono)}
+.head-actions{display:flex;flex-wrap:wrap;gap:8px}
+.badges{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:14px}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;background:#fff;border:1px solid var(--line);font-size:12px;color:#334155}
+.badge.ok{background:var(--ok-bg);border-color:#bbf7d0;color:#166534}
+.badge.warn{background:var(--warn-bg);border-color:#fde68a;color:#92400e}
+.badge.err{background:var(--err-bg);border-color:#fecaca;color:#991b1b}
+.alert{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:13px;border:1px solid}
+.alert.err{background:var(--err-bg);border-color:#fecaca;color:#991b1b}
+.alert.warn{background:var(--warn-bg);border-color:#fde68a;color:#92400e}
+.alert.info{background:#eff6ff;border-color:#bfdbfe;color:#1e40af}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.tab{padding:9px 16px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;background:transparent;color:var(--sub);font-weight:600;cursor:pointer;font-size:13.5px}
+.tab.active{background:#fff;color:var(--brand);border-color:var(--line);margin-bottom:-1px;padding-bottom:10px}
 .tabpane{display:none}
 .tabpane.active{display:block}
-.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
-.field{display:flex;flex-direction:column;gap:6px}
-.field label{color:var(--sub);font-size:12.5px}
-.warnbox{background:#fffaf0;border:1px solid #f3dfa9;color:#8a6100;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.6;margin-top:10px}
-/* 需授权版：未授权红色横幅 / 授权页 */
-.banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-radius:12px;padding:11px 16px;margin:0 0 14px;font-size:13.5px;line-height:1.55;border:1px solid transparent}
-.banner.err{background:#fff5f6;border-color:#f5c3c9;color:#a92c3e}
-.banner .banner-text{flex:1;min-width:220px}
-.banner .btn{flex:none}
-.license-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
-.lic-device{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:1px;color:var(--text);word-break:break-all;margin:6px 0 8px;line-height:1.35}
-.lic-badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 13px;font-size:12.5px;font-weight:600;border:1px solid var(--line);background:#f8faff;color:var(--sub)}
-.lic-badge.ok{border-color:#bfe7d2;background:#f2fbf7;color:#1c7d50}
-.lic-badge.grace{border-color:#f3dfa9;background:#fffaf0;color:#9a6b00}
-.lic-badge.err{border-color:#f5c3c9;background:#fff5f6;color:#b3283a}
-.lic-kv{margin:8px 0 0;font-size:13px;color:var(--text);line-height:1.75}
-.lic-kv .k{color:var(--sub);display:inline-block;min-width:76px}
-.lic-watermark{color:var(--sub);font-size:12.5px;margin-top:8px}
-.lic-code{min-height:78px;font-size:12.5px;word-break:break-all}
-.lic-steps{margin:6px 0 0;padding-left:20px;color:var(--sub);font-size:12.5px;line-height:1.9}
-.lic-steps b{color:var(--text)}
-@media (max-width:640px){
-  body{padding:10px}
-  .hide-sm{display:none}
-  table{font-size:12.5px}
-  th,td{padding:7px 5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card h3{margin:0 0 10px;font-size:14px;font-weight:600;color:#334155}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:140px}
+.field label{font-size:12px;color:var(--sub);font-weight:500}
+input[type=text],input[type=number],input[type=url],select,textarea{
+  border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;font-size:13px;background:#fff;color:var(--text);font-family:inherit;outline:none
 }
+input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 2px rgba(37,99,235,.12)}
+textarea{width:100%;min-height:90px;font-family:var(--mono);font-size:12.5px;resize:vertical}
+.btn{padding:7px 13px;border-radius:8px;border:1px solid var(--brand);background:var(--brand);color:#fff;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--brand-hover)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sec{background:#fff;color:#334155;border-color:#cbd5e1}
+.btn.sec:hover{background:#f8fafc}
+.btn.danger{background:#fff;color:var(--err);border-color:#fca5a5}
+.btn.danger:hover{background:var(--err-bg)}
+.btn.ok{background:var(--ok);border-color:var(--ok)}
+.btn.sm{padding:4px 9px;font-size:12px;border-radius:6px}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{background:#f8fafc;color:#475569;font-weight:600;font-size:12px;white-space:nowrap}
+tr:hover td{background:#fafcff}
+.mono{font-family:var(--mono);font-size:12px}
+.pill{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11.5px;font-weight:600}
+.pill.ok{background:var(--ok-bg);color:#166534}
+.pill.warn{background:var(--warn-bg);color:#92400e}
+.pill.err{background:var(--err-bg);color:#991b1b}
+.pill.info{background:#e0e7ff;color:#3730a3}
+.pill.gray{background:#f1f5f9;color:#475569}
+.sub{color:var(--sub);font-size:12px}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.toolbar-left,.toolbar-right{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.msg{position:fixed;top:16px;right:18px;z-index:9999;padding:10px 16px;border-radius:10px;background:#1e293b;color:#fff;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.22);opacity:0;pointer-events:none;transform:translateY(-8px);transition:.2s}
+.msg.show{opacity:1;transform:translateY(0)}
+.msg.ok{background:#15803d}
+.msg.err{background:#b91c1c}
+.modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.5);display:none;align-items:center;justify-content:center;padding:16px;z-index:9000}
+.modal-mask.show{display:flex}
+.modal{background:#fff;border-radius:14px;width:100%;max-width:640px;max-height:88vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.28)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.modal-head h3{margin:0;font-size:16px}
+.check-item{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);margin-bottom:7px}
+.check-item.ok{border-color:#bbf7d0;background:#f0fdf4}
+.check-item.warn{border-color:#fde68a;background:#fffbeb}
+.check-item.err{border-color:#fecaca;background:#fef2f2}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:13px;margin-bottom:12px}
+.kv .k{color:var(--sub)}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fafcff}
+.switch-row .info b{display:block;font-size:13px}
+.switch-row .info span{font-size:12px;color:var(--sub)}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px}
+.stat-box{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat-box .lbl{font-size:11.5px;color:var(--sub)}
+.stat-box .val{font-size:17px;font-weight:700;margin-top:2px;font-family:var(--mono)}
+.free-edition .licensed-only{display:none!important}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="top">
-    <div class="logo">◈</div>
-    <div>
-      <h1>PassWall2 口令器</h1>
-      <div class="hint">为 PassWall2 节点批量生成上网口令，手机连接 Wi-Fi 后自动弹页输入口令即可绑定对应节点</div>
+  <div class="head">
+    <div class="title">
+      <h1>口令器 V3</h1>
+      <span class="ver" id="ver-pill">v3.0.0 · 独立 sing-box 蓝绿零中断</span>
     </div>
-    <div class="spacer"></div>
-    <div class="badges" id="badges"></div>
-    <button class="btn ghost" id="btn-refresh-all" type="button">刷新状态</button>
+    <div class="head-actions">
+      <button class="btn sec" id="btn-refresh">刷新</button>
+      <button class="btn sec" id="btn-bluegreen">蓝绿热切重载</button>
+      <button class="btn sec" id="btn-repair">修复规则</button>
+      <a class="btn sec" id="btn-portal-link" href="/pw2token/" target="_blank" style="text-decoration:none">打开门户页</a>
+    </div>
   </div>
 
-  <!-- 需授权版：未授权时顶部红色横幅，引导到「授权」页导入授权码（不遮挡页面） -->
-  <div class="banner err" id="license-banner" style="display:none">
-    <div class="banner-text" id="license-banner-text">系统未授权：口令器功能已锁定，请导入有效授权码。</div>
-    <button class="btn sm" id="btn-goto-license" type="button">去导入授权码</button>
-  </div>
+  <div id="license-banner" class="alert err" style="display:none"></div>
+  <div id="cap-warnings" style="display:none"></div>
+  <div class="badges" id="badges"></div>
 
   <div class="tabs">
-    <button class="tab active" data-tab="tokens" type="button">口令管理</button>
-    <button class="tab" data-tab="bindings" type="button">绑定设备</button>
-    <button class="tab" data-tab="settings" type="button">设置</button>
-    <button class="tab" data-tab="license" type="button">授权</button>
+    <button class="tab active" data-tab="bound">绑定设备</button>
+    <button class="tab" data-tab="tokens">口令管理</button>
+    <button class="tab" data-tab="nodes">节点与链式代理</button>
+    <button class="tab" data-tab="settings">TikTok 防封与设置</button>
+    <button class="tab licensed-only" data-tab="license">授权</button>
   </div>
 
-  <!-- ============ 口令管理 ============ -->
-  <div class="tabpane active" id="pane-tokens">
+  <!-- ==================== 1. 绑定设备 ==================== -->
+  <div class="tabpane active" id="pane-bound">
     <div class="card">
-      <h2>生成口令</h2>
-      <p class="sub">勾选 PassWall2 中的节点（可多选；按住 Shift 点击可连续选中一个区间），为每个节点生成指定数量的口令。手机输入口令后，将绑定到该节点上网。</p>
       <div class="toolbar">
-        <label class="f">每个节点生成 <input type="number" id="gen-count" value="1" min="1" max="200"> 个</label>
-        <label class="f">有效期 <input type="number" id="gen-validity" value="0" min="0" step="1"> 分钟（0 = 永久）</label>
-        <button class="btn" id="btn-generate" type="button">生成口令</button>
-        <span class="spacer"></span>
-        <span class="sel-count" id="node-sel-count">已选 0</span>
-        <button class="btn ghost sm" id="btn-sel-all" type="button">全选节点</button>
+        <div class="toolbar-left">
+          <input type="text" id="bound-search" placeholder="搜索设备名 / MAC / IP / 节点 / 出口IP..." style="width:260px">
+          <select id="bound-filter">
+            <option value="all">全部设备</option>
+            <option value="random_mac">仅看随机 MAC</option>
+            <option value="drifted">仅看出口 IP 漂移</option>
+            <option value="shared_ip">仅看同出口 IP 复用</option>
+            <option value="unhealthy">仅看节点异常</option>
+          </select>
+          <span class="sub" id="bind-sel-count">已选 <b>0</b></span>
+        </div>
+        <div class="toolbar-right">
+          <button class="btn danger sm" id="btn-batch-unbind" disabled>批量解绑（0 重载）</button>
+        </div>
       </div>
-      <div id="node-list"><div class="empty">正在读取 PassWall2 节点…</div></div>
-      <div class="warnbox" id="pw2-warn" style="display:none"></div>
-    </div>
-
-    <div class="card">
-      <h2>口令列表</h2>
-      <p class="sub">勾选多条口令可批量解绑 / 批量删除（一次应用，不会逐条重启）；按住 Shift 点击可连续选中一个区间。</p>
-      <div class="toolbar">
-        <select id="filter-state">
-          <option value="">全部状态</option>
-          <option value="unused">未绑定</option>
-          <option value="bound">已绑定</option>
-        </select>
-        <input type="text" id="filter-text" placeholder="搜索口令 / MAC / 节点名" style="min-width:220px">
-        <span class="spacer"></span>
-        <span class="sel-count" id="token-sel-count">已选 0</span>
-        <button class="btn ghost sm" id="btn-token-unbind" type="button" disabled>批量解绑</button>
-        <button class="btn danger sm" id="btn-token-delete" type="button" disabled>批量删除</button>
-        <button class="btn ghost sm" id="btn-refresh-tokens" type="button">刷新</button>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:32px"><input type="checkbox" id="bind-check-all"></th>
+              <th>设备名 / MAC / IP</th>
+              <th>口令</th>
+              <th>绑定节点（链式）</th>
+              <th>出口 IP / 地区</th>
+              <th>状态 / 风险</th>
+              <th>绑定时间 / 有效期</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="bound-tbody"></tbody>
+        </table>
       </div>
-      <div id="token-list"><div class="empty">正在读取…</div></div>
-    </div>
-  </div>
-
-  <!-- ============ 绑定设备 ============ -->
-  <div class="tabpane" id="pane-bindings">
-    <div class="card">
-      <h2>已绑定设备</h2>
-      <p class="sub">绑定关系按设备 MAC 保存；同一口令只允许同一台设备反复验证，换设备需先在管理员处解绑。勾选多台设备可「批量解绑」（一次应用、只重启一次）；按住 Shift 点击可连续选中一个区间。设备名可点击「改名」自定义（留空保存则恢复自动名称）。</p>
-      <div class="toolbar">
-        <span class="spacer"></span>
-        <span class="sel-count" id="bind-sel-count">已选 0</span>
-        <button class="btn danger sm" id="btn-batch-unbind" type="button" disabled>批量解绑选中设备</button>
-        <button class="btn ghost sm" id="btn-refresh-bindings" type="button">刷新</button>
-      </div>
-      <div id="binding-list"><div class="empty">正在读取…</div></div>
     </div>
   </div>
 
-  <!-- ============ 设置 ============ -->
+  <!-- ==================== 2. 口令管理 ==================== -->
+  <div class="tabpane" id="pane-tokens">
+    <div class="card">
+      <h2>批量生成口令（生成即预热节点，手机绑定 10ms 零重载生效）</h2>
+      <div class="row">
+        <div class="field" style="min-width:200px">
+          <label>筛选节点</label>
+          <input type="text" id="gen-node-search" placeholder="按名称/分组过滤节点...">
+        </div>
+        <div class="field" style="width:110px">
+          <label>每节点口令数</label>
+          <input type="number" id="gen-count" value="1" min="1" max="500">
+        </div>
+        <div class="field" style="width:140px">
+          <label>有效期（分钟，0=永久）</label>
+          <input type="number" id="gen-validity" value="0" min="0">
+        </div>
+        <div class="field" style="align-self:flex-end">
+          <button class="btn" id="btn-gen-tokens">为选中节点生成口令</button>
+        </div>
+        <span class="sub" id="gen-sel-count" style="align-self:flex-end;margin-bottom:6px">已选 <b>0</b></span>
+      </div>
+      <div class="tbl-wrap" style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:32px"><input type="checkbox" id="gen-check-all"></th>
+              <th>节点名</th>
+              <th>分组</th>
+              <th>协议 / 链式</th>
+              <th>并发（已绑/上限）</th>
+              <th>最近出口 IP</th>
+            </tr>
+          </thead>
+          <tbody id="gen-node-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <input type="text" id="token-search" placeholder="搜索口令 / 节点 / MAC / 设备名..." style="width:240px">
+          <select id="token-filter">
+            <option value="all">全部口令</option>
+            <option value="unused">仅未绑定</option>
+            <option value="bound">仅已绑定</option>
+          </select>
+          <span class="sub" id="token-sel-count">已选 <b>0</b></span>
+        </div>
+        <div class="toolbar-right">
+          <button class="btn sec sm" id="btn-copy-unused">复制选中/全部未绑定口令</button>
+          <button class="btn sec sm" id="btn-token-unbind" disabled>批量解绑</button>
+          <button class="btn danger sm" id="btn-token-delete" disabled>批量删除</button>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:32px"><input type="checkbox" id="token-check-all"></th>
+              <th>口令</th>
+              <th>目标节点</th>
+              <th>状态</th>
+              <th>绑定设备</th>
+              <th>有效期</th>
+              <th>创建时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="token-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 3. 节点与链式代理 ==================== -->
+  <div class="tabpane" id="pane-nodes">
+    <div class="grid2">
+      <div class="card">
+        <h2>
+          <span>批量导入落地 / 自建节点（一键链式组装）</span>
+          <button class="btn sec sm" id="btn-import-pw2" style="display:none">从本机 PassWall2 一键导入</button>
+        </h2>
+        <p class="sub" style="margin:0 0 8px">支持每行一条：<code>ip:port:user:pass#备注</code>、<code>socks5://...</code>、<code>http://...</code>、<code>hysteria2://</code>、<code>vless://</code>、<code>vmess://</code>、<code>trojan://</code>、<code>ss://</code>，或直接粘贴 Clash YAML。</p>
+        <textarea id="bulk-node-text" placeholder="示例（住宅代理批量导入）：&#10;1.2.3.4:1080:user1:pass1#美国住宅01&#10;1.2.3.5:1080:user2:pass2#美国住宅02&#10;socks5://user:pass@5.6.7.8:2080#英国双ISP"></textarea>
+        <div class="row" style="margin-top:8px">
+          <div class="field" style="flex:1">
+            <label>分组名称</label>
+            <input type="text" id="bulk-group" value="住宅落地">
+          </div>
+          <div class="field" style="flex:1">
+            <label>绑定前置中转（链式代理，可选）</label>
+            <select id="bulk-detour"><option value="">不走中转（单跳直连落地）</option></select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field" style="width:140px">
+            <label>单节点上限（0=不限）</label>
+            <input type="number" id="bulk-max-dev" value="0" min="0">
+          </div>
+          <div class="field" style="width:155px">
+            <label>UDP / QUIC 策略</label>
+            <select id="bulk-udp-mode">
+              <option value="auto">默认正常代理</option>
+              <option value="quic_downgrade">纯TCP住宅(QUIC降级)</option>
+            </select>
+          </div>
+          <div class="field" style="width:145px">
+            <label>同时生成口令数/节点</label>
+            <input type="number" id="bulk-gen-cnt" value="0" min="0" max="50">
+          </div>
+          <div class="field" style="align-self:flex-end">
+            <button class="btn" id="btn-bulk-import">批量导入并热加载</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>机场订阅管理（Clash YAML / Base64 链接）</h2>
+        <div class="row">
+          <div class="field" style="width:140px">
+            <label>订阅名称 / 分组</label>
+            <input type="text" id="sub-name" placeholder="如：主力中转">
+          </div>
+          <div class="field" style="flex:1">
+            <label>订阅 URL</label>
+            <input type="url" id="sub-url" placeholder="https://...">
+          </div>
+          <div class="field" style="align-self:flex-end">
+            <button class="btn" id="btn-sub-add">添加订阅</button>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr><th>名称</th><th>节点数</th><th>上次更新</th><th>操作</th></tr>
+            </thead>
+            <tbody id="sub-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <input type="text" id="node-search" placeholder="搜索节点名 / 服务器 / 出口IP..." style="width:220px">
+          <select id="node-group-filter"><option value="">全部分组</option></select>
+          <span class="sub" id="node-sel-count">已选 <b>0</b></span>
+        </div>
+        <div class="toolbar-right">
+          <select id="batch-chain-detour" style="max-width:190px"><option value="">批量设中转：无（取消链式）</option></select>
+          <input type="number" id="batch-chain-max" placeholder="设备上限(留空不变)" style="width:140px" min="0">
+          <select id="batch-chain-udp">
+            <option value="">UDP策略(不变)</option>
+            <option value="auto">正常代理</option>
+            <option value="quic_downgrade">QUIC降级</option>
+          </select>
+          <button class="btn sec sm" id="btn-batch-chain" disabled>批量应用链式/上限</button>
+          <button class="btn danger sm" id="btn-node-delete" disabled>批量删除</button>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:32px"><input type="checkbox" id="node-check-all"></th>
+              <th>节点名 / 分组</th>
+              <th>协议 / 服务器</th>
+              <th>前置中转（链式）</th>
+              <th>设备（已绑/上限）</th>
+              <th>落地 IP / 地区 / 延迟</th>
+              <th>UDP</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="node-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4. TikTok 防封与设置 ==================== -->
   <div class="tabpane" id="pane-settings">
-    <div class="card">
-      <h2>门户设置</h2>
-      <div class="settings-grid">
-        <div class="field">
-          <label>强制门户开关</label>
-          <select id="set-enabled">
-            <option value="1">开启（未绑定设备断网并弹出口令页）</option>
-            <option value="0">关闭（所有设备正常上网）</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>口令长度（位）</label>
-          <input type="number" id="set-token-length" min="4" max="12" value="6">
-        </div>
-        <div class="field">
-          <label>阻断国内域名/IP（黑洞）</label>
-          <select id="set-cn-block">
-            <option value="0">关闭（国内站点正常直连/代理）</option>
-            <option value="1">开启（经节点上网时国内域名/IP 直接阻断）</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>阻断 WebRTC/STUN 泄漏（可选）</label>
-          <label class="f"><input type="checkbox" id="set-block-webrtc"> 阻断常见 STUN/TURN UDP 端口（默认关闭）</label>
-          <div class="proto">只丢弃局域网设备发往 3478/3479/3480/5349/19302/19303 的 UDP 流量，可降低浏览器 WebRTC 暴露公网 IP 的风险；可能影响视频通话/游戏语音，且不能防 mDNS/局域网候选，也不改变出口网络栈。</div>
-        </div>
-        <div class="field">
-          <label>新口令默认有效期（分钟，0 = 永久）</label>
-          <input type="number" id="set-default-validity" min="0" value="0">
-        </div>
-        <div class="field">
-          <label>门户标题</label>
-          <input type="text" id="set-portal-title" value="网络口令绑定">
-        </div>
-        <div class="field">
-          <label>门户说明文字</label>
-          <input type="text" id="set-portal-desc" value="">
-        </div>
-        <div class="field">
-          <label>页脚文字</label>
-          <input type="text" id="set-portal-footer" value="">
+    <div class="stat-grid" id="runtime-stats"></div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>TikTok 防泄漏 / 防封策略开关</h2>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="switch-row">
+            <div class="info"><b>强制门户开关（未绑定设备拦截）</b><span>开启前请先把管理电脑 MAC 加入白名单</span></div>
+            <select id="set-enabled"><option value="0">关闭</option><option value="1">开启</option></select>
+          </div>
+          <div class="switch-row">
+            <div class="info"><b>阻断国内域名 / IP / ICMP（黑洞）</b><span>阻止绑定手机访问国内服务器，避免国内痕迹混入海外出口</span></div>
+            <select id="set-cn-block"><option value="0">关闭</option><option value="1">开启（推荐）</option></select>
+          </div>
+          <div class="switch-row">
+            <div class="info"><b>TikTok / Google / Apple 核心放行保护</b><span>优先于国内黑洞，防止登录卡“正在验证”或视频加载异常</span></div>
+            <select id="set-tiktok-guard"><option value="0">关闭</option><option value="1">开启（推荐）</option></select>
+          </div>
+          <div class="switch-row">
+            <div class="info"><b>防国产安卓切 4G/5G 护航（本地 204）</b><span>本地秒回华为/vivo/小米/Apple 联网探针，防开启国内黑洞后手机切蜂窝暴露国内卡</span></div>
+            <select id="set-captive-guard"><option value="0">关闭</option><option value="1">开启（推荐）</option></select>
+          </div>
+          <div class="switch-row">
+            <div class="info"><b>全协议 DNS 加固（DoT 853 + DoH/DoH3 + 国内 DoH）</b><span>拦截 IPv4/v6 853 与 TCP/UDP 443 公共及国内 DoH，强制走节点远端 IPv4 DNS</span></div>
+            <select id="set-dns-guard"><option value="0">关闭</option><option value="1">开启（推荐）</option></select>
+          </div>
+          <div class="switch-row">
+            <div class="info"><b>阻断 WebRTC / STUN 常见 UDP 端口</b><span>降低 WebRTC 暴露面（可能影响视频通话/语音）</span></div>
+            <select id="set-block-webrtc"><option value="0">关闭</option><option value="1">开启</option></select>
+          </div>
+          <div class="switch-row">
+            <div class="info"><b>阻断 A-GPS SUPL (TCP 7275) 辅助定位</b><span>减少基站/Wi-Fi 辅助定位上报风险</span></div>
+            <select id="set-block-supl"><option value="0">关闭</option><option value="1">开启</option></select>
+          </div>
         </div>
       </div>
-      <div class="field" style="margin-top:14px">
-        <label>免绑定白名单 MAC（每行一个，例如无线路由器自身、管理电脑、电视等）</label>
-        <textarea id="set-whitelist" placeholder="aa:bb:cc:dd:ee:ff"></textarea>
-      </div>
-      <div class="toolbar" style="margin-top:14px">
-        <button class="btn" id="btn-save-settings" type="button">保存并应用</button>
-        <button class="btn ghost" id="btn-repair" type="button">修复规则（重建 ACL 与防火墙集合）</button>
-        <button class="btn ghost" id="btn-redetect" type="button">重新探测 LAN 网段</button>
-        <button class="btn ghost" id="btn-restart-ps" type="button">重启 PassWall2</button>
-      </div>
-      <div class="warnbox">
-        提示：未绑定设备只允许访问路由器（门户页 / DNS / DHCP），其余外网流量全部丢弃；绑定成功的设备会写入 PassWall2「访问控制」中对应的 MAC 规则并通过节点上网。
-        若修改了路由器 LAN 网段，请重新保存设置以刷新规则。<br>
-        开启「阻断国内域名/IP（黑洞）」后，绑定设备会改走 PassWall2 分流节点 wrapper（<code>pw2cn_&lt;节点id&gt;</code>：默认走原节点，命中 <code>geosite:cn</code> / <code>geoip:cn</code> 时黑洞丢弃），保存后 PassWall2 会重启（已绑定设备短暂断网 6~12 秒）；关闭后恢复直连原节点。<br>
-        开启时会自动为 Google 登录/Google 服务添加优先例外规则（<code>geosite:google</code> 先走真实节点），避免 Google 账号登录被国内黑洞误伤。<br>
-        开启「阻断 WebRTC/STUN 泄漏（可选）」后，会丢弃局域网设备发往常见 STUN/TURN UDP 端口（3478-3480 / 5349 / 19302-19303）的流量，降低浏览器 WebRTC 暴露公网 IP 的风险；只覆盖这些 UDP 端口，不能防 mDNS/局域网候选，也不改变出口网络栈，可能影响视频通话/游戏语音，可随时关闭（默认关闭）。
+
+      <div class="card">
+        <h2>引擎、DNS 与门户参数</h2>
+        <div class="grid2" style="gap:10px">
+          <div class="field">
+            <label>远端 DNS 服务器（经节点发出）</label>
+            <input type="text" id="set-remote-dns" value="1.1.1.1">
+          </div>
+          <div class="field">
+            <label>远端 DNS 协议</label>
+            <select id="set-remote-dns-proto">
+              <option value="tcp">TCP (推荐，兼容性最好)</option>
+              <option value="udp">UDP</option>
+              <option value="https">DoH (HTTPS)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>蓝绿旧槽位排空超时（秒）</label>
+            <input type="number" id="set-drain-sec" value="120" min="10" max="600">
+          </div>
+          <div class="field">
+            <label>后台 IP 漂移巡检周期（分钟，0=关闭）</label>
+            <input type="number" id="set-patrol-min" value="15" min="0" max="1440">
+          </div>
+          <div class="field">
+            <label>口令位数（4~12）</label>
+            <input type="number" id="set-token-len" value="6" min="4" max="12">
+          </div>
+          <div class="field">
+            <label>默认有效期（分钟，0=永久）</label>
+            <input type="number" id="set-default-val" value="0" min="0">
+          </div>
+          <div class="field">
+            <label>内置门户短域名（手机直输，免改路由器，留空关闭）</label>
+            <input type="text" id="set-portal-domain" value="c.cc" placeholder="如：c.cc">
+          </div>
+          <div class="field">
+            <label>手机端自助解绑策略</label>
+            <select id="set-self-unbind-mode">
+              <option value="allow">直接允许（手机点「解绑本机」秒解）</option>
+              <option value="pin">需校验解绑码 / 原口令（防误触）</option>
+              <option value="disabled">禁止手机自助解绑（仅管理员后台可解）</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column:span 2">
+            <label>手机自助解绑验证密码 PIN（仅「需校验」模式生效；留空则校验设备当前绑定的口令）</label>
+            <input type="text" id="set-self-unbind-pin" placeholder="例如 8888（留空表示输入当前口令确认）" maxlength="16">
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <div class="field" style="flex:1">
+            <label>门户标题</label>
+            <input type="text" id="set-portal-title">
+          </div>
+          <div class="field" style="flex:1">
+            <label>门户说明</label>
+            <input type="text" id="set-portal-desc">
+          </div>
+        </div>
+        <div class="field" style="margin-top:6px">
+          <label>免绑定白名单 MAC（每行一个，豁免门户与所有代理/拦截规则）</label>
+          <textarea id="set-whitelist" style="min-height:70px" placeholder="aa:bb:cc:dd:ee:ff"></textarea>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn sec sm" id="btn-redetect-lan">重新探测 LAN 网段</button>
+          <span class="sub" id="lan-info-text"></span>
+        </div>
       </div>
     </div>
 
     <div class="card">
-      <h2>运行信息</h2>
-      <div id="settings-status" class="hint">—</div>
+      <h2>网站自定义白名单 / 黑名单（全局，已绑定设备生效，每行一条）</h2>
+      <div class="grid2">
+        <div class="field">
+          <label>网站白名单（优先放行，覆盖国内黑洞；如 tiktok.com / full:a.com / geosite:google）</label>
+          <textarea id="set-site-allow" placeholder="每行一个域名，最多 200 条"></textarea>
+        </div>
+        <div class="field">
+          <label>网站黑名单（强制阻断，最高优先级）</label>
+          <textarea id="set-site-block" placeholder="每行一个域名，最多 200 条"></textarea>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px;justify-content:flex-end">
+        <button class="btn" id="btn-save-settings">保存设置并蓝绿零中断生效</button>
+      </div>
     </div>
   </div>
 
-  <!-- ============ 授权（需授权版） ============ -->
-  <div class="tabpane" id="pane-license">
+  <!-- ==================== 5. 授权（需授权版） ==================== -->
+  <div class="tabpane licensed-only" id="pane-license">
     <div class="card">
-      <h2>授权信息 <span class="sub" style="font-weight:400">离线一机一码 · 不联网、不上传任何设备信息</span></h2>
-      <div class="license-grid">
-        <div>
-          <div class="hint">设备码（发给作者签发授权码；重刷固件/换硬件后会变）</div>
-          <div class="lic-device" id="lic-device">—</div>
-          <button class="btn ghost sm" id="btn-copy-device" type="button">复制设备码</button>
-          <div class="lic-watermark" id="lic-watermark"></div>
-        </div>
-        <div>
-          <div class="hint">授权状态</div>
-          <div id="lic-status-badge" class="lic-badge">读取中…</div>
-          <div class="lic-kv" id="lic-detail">—</div>
-        </div>
+      <h2>离线一机一码授权（SG1 · 沿用旧设备码无缝升级）</h2>
+      <div class="kv">
+        <div class="k">授权状态</div><div id="lic-status-badge">--</div>
+        <div class="k">本机设备码</div><div><code class="mono" id="lic-device" style="font-size:15px;font-weight:700">--</code> <button class="btn sec sm" id="btn-copy-device">复制设备码</button></div>
+        <div class="k">授权信息</div><div id="lic-detail">--</div>
       </div>
-
-      <div class="field" style="margin-top:18px">
-        <label>导入 / 续费授权码（粘贴 <code>SG1.</code> 开头的整行，或选择 .lic 文件）</label>
-        <textarea class="lic-code" id="lic-code" placeholder="SG1.……" spellcheck="false"></textarea>
-        <div class="toolbar" style="margin-top:8px">
-          <input type="file" id="lic-file" accept=".lic,.txt">
-          <button class="btn" id="btn-license-activate" type="button">导入并生效</button>
-          <button class="btn ghost" id="btn-license-grace" type="button" style="display:none">申请 24 小时宽限（本期仅一次）</button>
-        </div>
+      <div class="field">
+        <label>粘贴 SG1. 授权码或选择 .lic 文件</label>
+        <textarea id="lic-input" placeholder="SG1...."></textarea>
       </div>
-
-      <div class="warnbox">
-        未导入有效授权码时，口令器功能锁定：强制门户保持关闭，已写入口令器的 PassWall2 访问控制规则与防火墙集合会被清理（网络恢复直连，不影响正常上网）；<b>管理页仍可打开用于导入授权码</b>。导入有效授权码后自动恢复。
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="btn-lic-activate">导入并生效</button>
+        <input type="file" id="lic-file" accept=".lic,.txt" style="font-size:12px">
+        <button class="btn sec" id="btn-lic-grace" style="display:none">申请 24 小时宽限</button>
       </div>
-    </div>
-
-    <div class="card">
-      <h2>签发 / 续费流程</h2>
-      <ol class="lic-steps">
-        <li>在「授权」页点「复制设备码」（形如 <code>A1B2C3-D4E5F6-708192-A3B4C5</code>）；</li>
-        <li>把设备码发给作者，用 SoftGate 授权码生成器（<b>作者本机工具，不随插件分发</b>）签发：
-          <code>python license_gen.py --issue --customer 客户名 --device &lt;设备码&gt; --days 30</code>；</li>
-        <li>把生成的 <code>SG1.…</code> 授权码粘贴到上方输入框 → 点「导入并生效」；</li>
-        <li><b>续费</b>：同一设备码重新签发（序号自动递增）→ 粘贴新授权码导入即可；旧授权码会被序号高水位拒绝；</li>
-        <li><b>设备码变化</b>（重刷固件/换硬件）：用新设备码重新签发授权码；</li>
-        <li>授权过期后可在「授权」页申请一次 24 小时宽限，用于过渡续费。</li>
-      </ol>
-      <div class="warnbox">依赖 <code>openssl-util</code>（OpenWrt/iStoreOS 通常自带）。若提示「系统缺少 openssl」，请先安装该依赖；授权校验失败不会崩溃，只显示中文提示并保持锁定。</div>
     </div>
   </div>
 </div>
 
-<div class="msg" id="msg"></div>
-<script src="/pw2token/admin.js?v=0.6.5"></script>
+<!-- ==================== TikTok 环境体检弹层 ==================== -->
+<div class="modal-mask" id="modal-check">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="mc-title">TikTok 网络环境体检</h3>
+      <button class="btn sec sm" id="mc-close">关闭</button>
+    </div>
+    <div id="mc-body">正在通过活跃 sing-box 槽位执行体检…</div>
+  </div>
+</div>
+
+<!-- ==================== 口令扫码绑定/换绑弹层 ==================== -->
+<div class="modal-mask" id="modal-qr">
+  <div class="modal" style="max-width:400px">
+    <div class="modal-head">
+      <h3 id="qr-title">扫码一步绑定 / 换绑</h3>
+      <button class="btn sec sm" id="qr-close">关闭</button>
+    </div>
+    <div style="text-align:center">
+      <div id="qr-svg-wrap" style="display:inline-block;padding:12px;background:#fff;border-radius:12px;margin:4px 0 12px"></div>
+      <div style="font-size:22px;font-weight:700;letter-spacing:4px" class="mono" id="qr-code-text">------</div>
+      <div class="sub" id="qr-node-text" style="margin:6px 0 10px"></div>
+      <div class="row" style="justify-content:center;margin-bottom:10px">
+        <button class="btn sec sm" id="qr-mode-ip">IP 直连码（兼容性最佳）</button>
+        <button class="btn sec sm" id="qr-mode-short">短域名码（c.cc）</button>
+      </div>
+      <div class="mono sub" id="qr-url-text" style="word-break:break-all;background:var(--bg);padding:8px 10px;border-radius:8px;border:1px solid var(--line);margin-bottom:10px"></div>
+      <button class="btn sm" id="qr-copy-url" style="width:100%">复制扫码绑定链接</button>
+      <div class="sub" style="margin-top:8px">手机相机扫码打开即可自动填入口令，已绑定设备扫码会自动解绑旧节点并秒切！</div>
+    </div>
+  </div>
+</div>
+
+<div class="msg" id="toast"></div>
+<script src="/pw2token/qrcode.js?v=3.0.0"></script>
+<script src="/pw2token/admin.js?v=3.0.0"></script>
 </body>
 </html>

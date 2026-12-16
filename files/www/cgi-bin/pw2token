@@ -1,26 +1,10 @@
 #!/usr/bin/lua
--- PassWall2 口令器 —— 门户绑定接口 (uhttpd CGI)
+-- PW2 口令器 V3 —— 公开门户绑定接口 (uhttpd CGI)
 -- GET  /cgi-bin/pw2token?action=status
--- POST /cgi-bin/pw2token?action=bind   body: token=123456[&hostname=xxx]
---
--- 只做门户相关的最小接口；管理接口在 LuCI 控制器里（需要登录）。
+-- POST /cgi-bin/pw2token?action=bind   body: token=123456
 
-local core = require "pw2token"
-
-local function url_decode(s)
-	s = tostring(s or ""):gsub("+", " ")
-	return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
-end
-
-local function parse_qs(qs)
-	local t = {}
-	for pair in tostring(qs or ""):gmatch("[^&]+") do
-		local k, v = pair:match("^([^=]*)=(.*)$")
-		if not k then k, v = pair, "" end
-		t[url_decode(k)] = url_decode(v)
-	end
-	return t
-end
+local core = require "pw2token.core"
+local U = core.util
 
 local function read_body()
 	local len = tonumber(os.getenv("CONTENT_LENGTH") or "0") or 0
@@ -30,18 +14,16 @@ local function read_body()
 end
 
 local function respond(obj)
-	local body = core.json_encode(obj)
+	local body = U.json_encode(obj)
 	io.write("Status: 200 OK\r\n")
 	io.write("Content-Type: application/json; charset=utf-8\r\n")
 	io.write("Cache-Control: no-store, no-cache, must-revalidate\r\n")
 	io.write("Pragma: no-cache\r\n")
-	io.write("Content-Length: " .. tostring(#body) .. "\r\n")
-	io.write("\r\n")
+	io.write("Content-Length: " .. tostring(#body) .. "\r\n\r\n")
 	io.write(body)
 end
 
 local function fail(msg, extra)
-	-- error 为历史字段（旧前端使用），message 为统一提示字段（新版前端优先使用）
 	local res = { ok = false, error = msg, message = msg }
 	if type(extra) == "table" then
 		for k, v in pairs(extra) do res[k] = v end
@@ -50,10 +32,9 @@ local function fail(msg, extra)
 end
 
 local method = (os.getenv("REQUEST_METHOD") or "GET"):upper()
-local params = parse_qs(os.getenv("QUERY_STRING") or "")
+local params = U.parse_query(os.getenv("QUERY_STRING") or "")
 if method == "POST" then
-	local body = parse_qs(read_body())
-	for k, v in pairs(body) do params[k] = v end
+	for k, v in pairs(U.parse_query(read_body())) do params[k] = v end
 end
 
 local action = params.action or "status"
@@ -63,23 +44,11 @@ if action == "status" then
 	local ok, res = pcall(core.portal_status, remote_ip)
 	if not ok then fail("读取状态失败") return end
 	res.ok = true
-	-- 节点代理（PassWall2 ACL 实例）是否已就绪：门户页必须等 true 才请求 ipcheck，
-	-- 否则 ACL 尚未生效时流量走直连，会把手机直连 IP 误显示成「落地 IP」。
-	-- 旧版 core 无此字段时按未就绪处理（向后兼容）。
 	res.proxy_ready = (res.proxy_ready == true)
-	-- 需授权版：未授权时门户功能锁定（页面上显示「系统未授权」提示）
-	res.licensed = (res.licensed == true) and (core.license_active() == true)
-	if not res.licensed then
-		res.bound = false
-		res.settings_enabled = false
-	else
-		res.settings_enabled = core.load().settings.enabled and true or false
-	end
 	respond(res)
-	return
+
 elseif action == "bind" then
 	if method ~= "POST" then fail("请使用 POST") return end
-	-- 需授权版：未授权时拒绝公开绑定（中文提示；管理页可打开导入授权码）
 	if not core.license_active() then
 		fail("系统未授权，请联系管理员导入授权码后再绑定", { code = "system_unlicensed", licensed = false })
 		return
@@ -88,43 +57,47 @@ elseif action == "bind" then
 	local mac = core.resolve_mac(remote_ip)
 	if not mac then fail("无法识别设备 MAC，请断开 Wi-Fi 后重新连接再试") return end
 	local hostname = core.client_hostname(remote_ip)
-	-- core.bind 的第三个返回值是失败类型（如 token_taken = 口令已被其它设备占用）
+	-- core.bind 内部已带锁完成 state 保存 + 0 重载 nft 映射下发 + 旧连接精准断开
 	local token, err, kind = core.bind(code, mac, remote_ip, hostname)
 	if not token then fail(err or "绑定失败", { code = kind or "bind_failed" }) return end
-	local ok2, err2 = core.apply()
-	if not ok2 then fail("绑定成功但下发规则失败：" .. tostring(err2), { code = "apply_failed" }) return end
-	local p2 = core.passwall2_info()
-	-- 绑定成功后随即读取门户状态，把节点详情/绑定时间/有效期一并返回，页面无需再等一次请求
-	local pst = {}
-	local ok3, pst_res = pcall(core.portal_status, remote_ip)
-	if ok3 and type(pst_res) == "table" then pst = pst_res end
+
+	local ok3, pst = pcall(core.portal_status, remote_ip)
+	if not ok3 or type(pst) ~= "table" then pst = {} end
 	respond({
 		ok = true,
 		bound = true,
 		code = token.code,
 		mac = token.mac,
+		random_mac = U.is_random_mac(token.mac),
 		node_id = pst.node_id or token.node_id,
-		node_name = pst.node_name or token.node_name or core.node_name(token.node_id or ""),
+		node_name = pst.node_name or token.node_name,
 		node_type = pst.node_type or "",
 		node_protocol = pst.node_protocol or "",
 		node_address = pst.node_address or "",
 		node_port = pst.node_port or "",
 		node_exists = pst.node_exists ~= false,
-		node_direct = pst.node_direct and true or false,
-		-- 刚绑定完 PassWall2 通常还在异步重启，这里大概率是 false；
-		-- 页面据此进入「等待节点代理就绪」轮询，ready 后才检测落地 IP。
+		node_direct = pst.node_direct == true,
 		proxy_ready = (pst.proxy_ready == true),
 		bound_at = pst.bound_at or token.bound_at or 0,
 		expires_at = pst.expires_at or token.expires_at or 0,
-		-- 设备名（自定义名 → DHCP 主机名 → 未知设备），门户已绑定页展示
 		device_name = pst.device_name or core.device_display_name(token),
-		passwall2_ready = p2.installed and true or false,
+		exit_ip = pst.exit_ip or "",
+		timezone = pst.timezone or "",
 	})
-	return
-elseif action == "unbind" then
-	-- 仅调试用：不对外暴露；正式解绑在 LuCI 管理页
-	fail("不支持的操作")
-	return
+
+elseif action == "self_unbind" then
+	if method ~= "POST" then fail("请使用 POST") return end
+	local verify_code = params.pin or params.code or params.token or ""
+	local info, err, kind = core.self_unbind(remote_ip, verify_code)
+	if not info then fail(err or "解绑失败", { code = kind or "unbind_failed" }) return end
+	respond({
+		ok = true,
+		bound = false,
+		count = info.count or 1,
+		mac = info.mac,
+		node_name = info.node_name or "",
+		message = "本机已成功解绑",
+	})
 else
 	fail("未知操作")
 end

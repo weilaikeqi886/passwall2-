@@ -1,37 +1,41 @@
 #!/bin/sh /etc/rc.common
-# PassWall2 口令器 服务
-# 依赖: fw4 (nftables)、PassWall2（可选，未安装时仅门户/断网功能工作）
+# PW2 口令器 V3 服务（完全独立于 PassWall2，内置蓝绿零中断 sing-box 引擎）
 
 START=95
 STOP=10
 USE_PROCD=1
 
 start_service() {
-	# 先应用一次，保证 nft 集合与 ACL 就绪
-	lua /usr/share/pw2token/cli.lua apply >/dev/null 2>&1
+	# 提前提升当前环境 nofile，确保首次 apply 拉起的 sing-box 支持百台手机高并发
+	ulimit -n 65536 2>/dev/null || true
 
-	# 1) 状态同步守护：nft 集合 / 口令过期
+	# 启动/恢复 sing-box 活跃槽位、nftables 规则与策略路由（关闭 procd_lock FD 1000 防止 sing-box 继承锁导致后续 stop 死锁）
+	lua /usr/share/pw2token/cli.lua apply 1000>&- >/dev/null 2>&1
+
+	# 1) 轻量事件驱动守护（蓝绿排空 / 过期清理 / 自愈 / IP漂移巡检）
 	procd_open_instance daemon
 	procd_set_param command /bin/sh /usr/share/pw2token/daemon.sh
+	procd_set_param limits nofile="65536 65536"
+	procd_set_param term_timeout 3
 	procd_set_param respawn 3600 5 0
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_close_instance
 
-	# 2) 门户重定向服务：未绑定设备的 HTTP(80) 被重定向到本机 2080，
-	#    统一返回 302 -> 口令页（text/html，避免安卓把响应当文件下载）
+	# 2) 非阻塞双端口门户重定向(:2080) + 防切蜂窝 204 护航(:2081)
 	procd_open_instance redirect
 	procd_set_param command /usr/bin/lua /usr/share/pw2token/redirectd.lua
+	procd_set_param limits nofile="65536 65536"
+	procd_set_param term_timeout 3
 	procd_set_param respawn 3600 5 0
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_close_instance
 
-	# 3) 国内 CIDR 列表同步：每 60 秒一次（ICMP 国内阻断的 nft set 数据源）
-	#    首个循环立即执行，因此服务启动/重启后无需等待即可灌入集合；
-	#    fw4 重载会清空集合，本循环会在 60 秒内自动恢复。
+	# 3) 国内 IPv4 CIDR 列表同步（ICMP 国内阻断集合数据源）
 	procd_open_instance cnlist
 	procd_set_param command /bin/sh /usr/share/pw2token/cnlist.sh loop
+	procd_set_param term_timeout 3
 	procd_set_param respawn 3600 5 0
 	procd_set_param stdout 1
 	procd_set_param stderr 1
@@ -39,9 +43,10 @@ start_service() {
 }
 
 reload_service() {
-	lua /usr/share/pw2token/cli.lua apply >/dev/null 2>&1
+	ulimit -n 65536 2>/dev/null || true
+	lua /usr/share/pw2token/cli.lua apply 1000>&- >/dev/null 2>&1
 }
 
 stop_service() {
-	lua /usr/share/pw2token/cli.lua sync >/dev/null 2>&1
+	lua /usr/share/pw2token/cli.lua teardown >/dev/null 2>&1
 }
